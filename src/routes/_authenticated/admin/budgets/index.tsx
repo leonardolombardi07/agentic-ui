@@ -28,7 +28,13 @@ import {
 } from "./-shared/format";
 import { HealthBadge, Panel, StatTile, UNIT_KIND_ICONS } from "./-shared/meta";
 import { ProviderStrip } from "./-shared/provider-strip";
-import { DEFAULT_PROVIDER, PROVIDERS, useProvider } from "./-shared/providers";
+import {
+	DEFAULT_PROVIDER,
+	providerParam,
+	providersLabel,
+	providersOf,
+	useProviders,
+} from "./-shared/providers";
 import { isWaitingOnMe } from "./-shared/waiting";
 
 const OverviewSearchSchema = z.object({
@@ -54,12 +60,13 @@ export const Route = createFileRoute("/_authenticated/admin/budgets/")({
 	validateSearch: OverviewSearchSchema,
 	loaderDeps: ({ search }) => ({
 		scope: search.scope,
-		provider: search.provider ?? DEFAULT_PROVIDER,
+		provider: search.provider,
+		providers: providersOf(search.provider) ?? [DEFAULT_PROVIDER],
 	}),
 	loader: async ({ context: { queryClient }, deps }) => {
 		const [session, units] = await Promise.all([
 			queryClient.ensureQueryData(budgetSessionQueryOptions()),
-			queryClient.ensureQueryData(budgetUnitsQueryOptions(deps.provider)),
+			queryClient.ensureQueryData(budgetUnitsQueryOptions(deps.providers)),
 			queryClient.ensureQueryData(budgetRequestsQueryOptions()),
 		]);
 		// Someone who manages nothing has only their own budget to look at.
@@ -73,7 +80,7 @@ export const Route = createFileRoute("/_authenticated/admin/budgets/")({
 		const scopeId = resolveScope(units, deps.scope);
 		await Promise.all([
 			queryClient.ensureQueryData(
-				unitDetailQueryOptions(deps.provider, scopeId),
+				unitDetailQueryOptions(deps.providers, scopeId),
 			),
 			queryClient.ensureQueryData(unitProvidersQueryOptions(scopeId)),
 		]);
@@ -85,12 +92,12 @@ export const Route = createFileRoute("/_authenticated/admin/budgets/")({
 function Overview() {
 	const search = Route.useSearch();
 	const { data: session } = useSuspenseQuery(budgetSessionQueryOptions());
-	const provider = useProvider();
-	const { data: units } = useSuspenseQuery(budgetUnitsQueryOptions(provider));
+	const providers = useProviders();
+	const { data: units } = useSuspenseQuery(budgetUnitsQueryOptions(providers));
 	const { data: requests } = useSuspenseQuery(budgetRequestsQueryOptions());
 	const scopeId = resolveScope(units, search.scope);
 	const { data: detail } = useSuspenseQuery(
-		unitDetailQueryOptions(provider, scopeId),
+		unitDetailQueryOptions(providers, scopeId),
 	);
 	const { data: totals } = useSuspenseQuery(unitProvidersQueryOptions(scopeId));
 	const roots = rootsOf(units);
@@ -102,9 +109,9 @@ function Overview() {
 	const forecast = forecastOf(unit.spent, cycle);
 	const cycleGone = cycle.daysGone / cycle.daysTotal;
 	const isOneTime = cycle.cadence === "one-time";
-	// This provider's requests only, like every other number on the page.
-	const onProvider = requests.filter(
-		(request) => request.provider === provider,
+	// The picked providers' requests only, like every other number on the page.
+	const onProvider = requests.filter((request) =>
+		providers.includes(request.provider),
 	);
 	const waiting = onProvider.filter(isWaitingOnMe);
 	const oldest = waiting.reduce<string | undefined>(
@@ -127,7 +134,7 @@ function Overview() {
 					<h2 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
 						{unit.name}
 						<span className="font-normal text-muted-foreground">
-							{PROVIDERS[provider].label}
+							{providersLabel(providers)}
 						</span>
 						<HealthBadge spent={unit.spent} limit={budget} cycle={cycle} />
 					</h2>
@@ -138,7 +145,7 @@ function Overview() {
 				) : null}
 			</div>
 
-			<ProviderStrip cycle={cycle} totals={totals} active={provider} />
+			<ProviderStrip cycle={cycle} totals={totals} active={providers} />
 
 			<div className="grid grid-cols-1 gap-3 @xs:grid-cols-2 @3xl:grid-cols-4">
 				<StatTile
@@ -176,7 +183,7 @@ function Overview() {
 				/>
 				<Link
 					to="/admin/budgets/requests"
-					search={{ show: "waiting", provider }}
+					search={{ show: "waiting", provider: providerParam(providers) }}
 					className="group rounded-xl outline-none focus-visible:ring-1 focus-visible:ring-ring"
 					data-testid="overview-waiting"
 				>

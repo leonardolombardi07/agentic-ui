@@ -12,23 +12,21 @@ import {
 	budgetSessionQueryOptions,
 	budgetViewAsMutationOptions,
 } from "@/lib/api/budgets/queries";
-import {
-	BudgetProviderSchema,
-	type BudgetSession,
-} from "@/lib/api/types/budgets";
+import type { BudgetSession } from "@/lib/api/types/budgets";
 import { seo } from "@/lib/seo";
 import { Nav } from "./-route/nav";
 import { ProviderSwitcher } from "./-route/provider-switcher";
 import { ViewAs } from "./-route/view-as";
 import { HelpTip } from "./-shared/help-tip";
 import { ROLE_LABELS } from "./-shared/meta";
+import { ProviderParamSchema } from "./-shared/providers";
 
 /**
  * Shared by every Budgets page, so switching tabs keeps the provider. Pages showing one
  * provider default to the first; Requests reads none as all of them.
  */
 const BudgetsSearchSchema = z.object({
-	provider: BudgetProviderSchema.optional(),
+	provider: ProviderParamSchema.optional(),
 });
 
 export const Route = createFileRoute("/_authenticated/admin/budgets")({
@@ -108,15 +106,18 @@ function BudgetsLayout() {
 				</header>
 			) : (
 				<header className="shrink-0 px-6 pt-5" data-testid="budgets-header">
-					<div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 border-b border-border">
-						<div className="col-start-1 row-start-1 min-w-0 pb-4">
-							<Title session={session} />
+					<div className="flex flex-col border-b border-border">
+						{/* When the controls don't fit beside the title, they wrap below it. */}
+						<div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pb-4">
+							<div className="shrink-0">
+								<Title session={session} />
+							</div>
+							<div className="flex flex-wrap items-end gap-2">
+								<ProviderSwitcher />
+								{viewAsControl}
+							</div>
 						</div>
-						<div className="col-start-2 row-start-1 flex items-end gap-2 self-end pb-4">
-							<ProviderSwitcher />
-							{viewAsControl}
-						</div>
-						<div className="col-span-2 row-start-2 min-w-0">
+						<div className="min-w-0">
 							<Nav session={session} />
 						</div>
 					</div>
@@ -182,7 +183,9 @@ function useIsScrolled(ref: React.RefObject<HTMLElement | null>): boolean {
 function Title({ session }: { session: BudgetSession }) {
 	return (
 		<div className="flex items-center gap-2">
-			<h1 className="font-display text-3xl tracking-tight">AI budgets</h1>
+			<h1 className="font-display text-3xl tracking-tight whitespace-nowrap">
+				AI budgets
+			</h1>
 			<HelpTip label="About AI budgets" className="mt-1.5">
 				<p>Who spends what on AI, who decides, and requests for more.</p>
 				<p className="mt-1">

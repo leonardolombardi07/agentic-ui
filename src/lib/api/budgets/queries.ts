@@ -171,6 +171,107 @@ function inProvider<T>(provider: BudgetProvider, run: () => T): T {
 	}
 }
 
+/*
+ * ---------- Several providers at once ----------
+ * Every ledger has the same units and people; only amounts and spend differ. So a view
+ * over several providers runs the single-provider read on each and adds them up by id.
+ * Cycles and rules are shared, so the first provider's stand for all.
+ */
+
+/** In a fixed order and without repeats, so the same pick shares a cache entry. */
+function normalized(providers: BudgetProvider[]): BudgetProvider[] {
+	const picked = PROVIDERS.filter((provider) => providers.includes(provider));
+	return picked.length > 0 ? picked : ["claude"];
+}
+
+function sumDaily(series: DailySpend[][]): DailySpend[] {
+	const byDate = new Map<string, number>();
+	for (const days of series) {
+		for (const day of days) {
+			byDate.set(day.date, (byDate.get(day.date) ?? 0) + day.amount);
+		}
+	}
+	return [...byDate.entries()]
+		.sort(([a], [b]) => a.localeCompare(b))
+		.map(([date, amount]) => ({
+			date,
+			amount: Math.round(amount * 100) / 100,
+		}));
+}
+
+/** Adds up lists of the same things across providers, matched by `keyOf`, in first-seen order. */
+function mergeBy<T>(
+	lists: T[][],
+	keyOf: (item: T) => string,
+	merge: (a: T, b: T) => T,
+): T[] {
+	const merged = new Map<string, T>();
+	for (const list of lists) {
+		for (const item of list) {
+			const key = keyOf(item);
+			const seen = merged.get(key);
+			merged.set(key, seen ? merge(seen, item) : item);
+		}
+	}
+	return [...merged.values()];
+}
+
+function mergeUnit(a: BudgetUnit, b: BudgetUnit): BudgetUnit {
+	return {
+		...a,
+		budget: a.budget + b.budget,
+		topUp: a.topUp + b.topUp,
+		spent: a.spent + b.spent,
+		allocated: a.allocated + b.allocated,
+	};
+}
+
+function mergeAllocation<T extends Allocation>(a: T, b: T): T {
+	return {
+		...a,
+		limit: a.limit + b.limit,
+		topUp: a.topUp + b.topUp,
+		spent: a.spent + b.spent,
+	};
+}
+
+function mergeDetail(details: UnitDetail[]): UnitDetail | null {
+	const [first] = details;
+	if (!first) return null;
+	return {
+		...first,
+		unit: details
+			.slice(1)
+			.reduce((unit, d) => mergeUnit(unit, d.unit), first.unit),
+		children: mergeBy(
+			details.map((d) => d.children),
+			(child) => child.id,
+			mergeUnit,
+		),
+		allocations: mergeBy(
+			details.map((d) => d.allocations),
+			(alloc) => alloc.person.id,
+			mergeAllocation,
+		),
+		daily: sumDaily(details.map((d) => d.daily)),
+		history: mergeBy(
+			details.map((d) => d.history),
+			(cycle) => cycle.start,
+			(a, b) => ({
+				...a,
+				amount: a.amount + b.amount,
+				budget: a.budget + b.budget,
+			}),
+		),
+		// Each provider has its own models, so the list just grows.
+		byModel: mergeBy(
+			details.map((d) => d.byModel),
+			(entry) => entry.model,
+			(a, b) => ({ ...a, amount: a.amount + b.amount }),
+		).sort((a, b) => b.amount - a.amount),
+	};
+}
+
 /** For notification texts; the screens have their own labels. */
 const PROVIDER_NAMES: Record<BudgetProvider, string> = {
 	claude: "Claude",
@@ -1054,33 +1155,46 @@ function notify(
  * Each person's spend, per team or group, on one provider. Only where the user manages or
  * oversees: a team manager sees their team, not what its people spend in groups elsewhere.
  */
-export function usageQueryOptions(provider: BudgetProvider) {
+export function usageQueryOptions(providers: BudgetProvider[]) {
+	const picked = normalized(providers);
 	return queryOptions({
-		queryKey: [ROOT_KEY, "usage", provider],
+		queryKey: [ROOT_KEY, "usage", picked],
 		queryFn: async (): Promise<UsageRow[]> => {
 			await delay(150);
-			return inProvider(provider, () => {
-				const user = actingUser();
-				return ledger.allocations
-					.filter((alloc) => canSee(user, unitOf(alloc.unitId)))
-					.map((alloc) => {
-						const unit = unitOf(alloc.unitId);
-						return {
-							person: personOf(alloc.userId),
-							unitId: unit.id,
-							unitName: unit.name,
-							// The unit and every unit above it.
-							path: [unit.id, ...pathOf(unit).map((above) => above.id)],
-							limit: limitOf(alloc),
-							cycle: toCycle(unit),
-							daily: toDaily(
-								dailyOfAllocation(alloc, { start: YEAR_START, end: TODAY }),
-								YEAR_START,
-							),
-						};
-					});
-			});
+			return mergeBy(
+				picked.map(usageOf),
+				(row) => `${row.unitId}:${row.person.id}`,
+				(a, b) => ({
+					...a,
+					limit: a.limit + b.limit,
+					daily: sumDaily([a.daily, b.daily]),
+				}),
+			);
 		},
+	});
+}
+
+function usageOf(provider: BudgetProvider): UsageRow[] {
+	return inProvider(provider, () => {
+		const user = actingUser();
+		return ledger.allocations
+			.filter((alloc) => canSee(user, unitOf(alloc.unitId)))
+			.map((alloc) => {
+				const unit = unitOf(alloc.unitId);
+				return {
+					person: personOf(alloc.userId),
+					unitId: unit.id,
+					unitName: unit.name,
+					// The unit and every unit above it.
+					path: [unit.id, ...pathOf(unit).map((above) => above.id)],
+					limit: limitOf(alloc),
+					cycle: toCycle(unit),
+					daily: toDaily(
+						dailyOfAllocation(alloc, { start: YEAR_START, end: TODAY }),
+						YEAR_START,
+					),
+				};
+			});
 	});
 }
 
@@ -1198,14 +1312,23 @@ export function budgetSessionQueryOptions() {
 }
 
 /** The units the acting user manages in any way, in tree order (parents before children). */
-export function budgetUnitsQueryOptions(provider: BudgetProvider) {
+export function budgetUnitsQueryOptions(providers: BudgetProvider[]) {
+	const picked = normalized(providers);
 	return queryOptions({
-		queryKey: [ROOT_KEY, "units", provider],
+		queryKey: [ROOT_KEY, "units", picked],
 		queryFn: async (): Promise<BudgetUnit[]> => {
 			await delay(120);
 			const user = actingUser();
-			return inProvider(provider, () =>
-				ledger.units.filter((u) => canSee(user, u)).map((u) => toUnit(u, user)),
+			return mergeBy(
+				picked.map((provider) =>
+					inProvider(provider, () =>
+						ledger.units
+							.filter((u) => canSee(user, u))
+							.map((u) => toUnit(u, user)),
+					),
+				),
+				(unit) => unit.id,
+				mergeUnit,
 			);
 		},
 	});
@@ -1266,15 +1389,22 @@ export function myProvidersQueryOptions() {
 
 /** A unit with its children, people, spend and managers. Null when the user can't see it. */
 export function unitDetailQueryOptions(
-	provider: BudgetProvider,
+	providers: BudgetProvider[],
 	unitId: string,
 ) {
+	const picked = normalized(providers);
 	return queryOptions({
-		queryKey: [ROOT_KEY, "unit", provider, unitId],
+		queryKey: [ROOT_KEY, "unit", picked, unitId],
 		queryFn: async (): Promise<UnitDetail | null> => {
 			await delay(150);
 			const user = actingUser();
-			return inProvider(provider, () => unitDetail(provider, unitId, user));
+			const details = picked.flatMap((provider) => {
+				const detail = inProvider(provider, () =>
+					unitDetail(provider, unitId, user),
+				);
+				return detail ? [detail] : [];
+			});
+			return mergeDetail(details);
 		},
 	});
 }
@@ -1389,13 +1519,23 @@ function draftRequest(
 }
 
 /** The limits the acting user spends from. Everyone has at least their team's. */
-export function myBudgetQueryOptions(provider: BudgetProvider) {
+export function myBudgetQueryOptions(providers: BudgetProvider[]) {
+	const picked = normalized(providers);
 	return queryOptions({
-		queryKey: [ROOT_KEY, "mine", provider],
+		queryKey: [ROOT_KEY, "mine", picked],
 		queryFn: async (): Promise<MyAllocation[]> => {
 			await delay(120);
 			const user = actingUser();
-			return inProvider(provider, () => myAllocations(user));
+			return mergeBy(
+				picked.map((provider) =>
+					inProvider(provider, () => myAllocations(user)),
+				),
+				(alloc) => alloc.unitId,
+				(a, b) => ({
+					...mergeAllocation(a, b),
+					daily: sumDaily([a.daily, b.daily]),
+				}),
+			);
 		},
 	});
 }

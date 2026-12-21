@@ -1,33 +1,33 @@
 import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
-import { LayersIcon } from "lucide-react";
+import { cn } from "cn";
+import { CheckIcon, ChevronDownIcon, LayersIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/ui/select";
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@/components/ui/popover";
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import {
-	type BudgetProvider,
-	BudgetProviderSchema,
-} from "@/lib/api/types/budgets";
+import type { BudgetProvider } from "@/lib/api/types/budgets";
 import { ProviderLogo } from "../-shared/provider-logo";
 import {
 	DEFAULT_PROVIDER,
 	PROVIDER_ORDER,
 	PROVIDERS,
+	providerParam,
+	providersLabel,
+	providersOf,
 } from "../-shared/providers";
 import { ControlField } from "./control-field";
 
 /** "." keeps the page and its own params; only the provider changes. */
-type ProviderSearch = { provider?: BudgetProvider } & Record<string, unknown>;
+type ProviderSearch = { provider?: string } & Record<string, unknown>;
 
-/** Pages that show one provider's money. Managers and notifications are the same for all. */
+/** Pages that show providers' money. Managers and notifications are the same for all. */
 const SCOPED_PAGES = [
 	"/admin/budgets",
 	"/admin/budgets/allocation",
@@ -37,122 +37,210 @@ const SCOPED_PAGES = [
 	"/admin/budgets/audit",
 ];
 
-/** Pages that can also show every provider at once (lists of things, not one budget). */
-const ALLOWS_ALL = ["/admin/budgets/requests", "/admin/budgets/audit"];
+/** Lists of things, where no pick means every provider. Elsewhere it means the first. */
+const LISTS_ALL = ["/admin/budgets/requests", "/admin/budgets/audit"];
 
 /**
- * Which provider's budgets the page shows: each provider has its own at every level. A
- * menu beside the tabs, like a dashboard's period: it changes every number below it.
- * Hidden on pages that are the same for every provider.
+ * Which providers' budgets the page shows: one, a few added up (Claude and LiteLLM), or
+ * all of them. A menu beside the tabs, like a dashboard's filter: it changes every
+ * number below it. Hidden on pages that are the same for every provider.
  */
 export function ProviderSwitcher({
 	isCompact = false,
 }: {
-	/** In the compact header: the logo alone, its name in a tooltip. */
+	/** In the compact header: the logos alone, the names in a tooltip. */
 	isCompact?: boolean;
 }) {
 	const navigate = useNavigate();
 	const pathname = useLocation({
 		select: (location) => location.pathname.replace(/\/$/, ""),
 	});
-	const provider = useSearch({
+	const param = useSearch({
 		from: "/_authenticated/admin/budgets",
 		select: (search) => search.provider,
 	});
 	if (!SCOPED_PAGES.includes(pathname)) return null;
-	const allowsAll = ALLOWS_ALL.includes(pathname);
-	const current = provider ?? (allowsAll ? undefined : DEFAULT_PROVIDER);
-	const options: { value: BudgetProvider | "all"; label: string }[] = [
-		...(allowsAll ? [{ value: "all" as const, label: "All providers" }] : []),
-		...PROVIDER_ORDER.map((option) => ({
-			value: option,
-			label: PROVIDERS[option].label,
-		})),
-	];
+	const listsAll = LISTS_ALL.includes(pathname);
+	const picked =
+		providersOf(param) ?? (listsAll ? [...PROVIDER_ORDER] : [DEFAULT_PROVIDER]);
+	const isAll = picked.length === PROVIDER_ORDER.length;
+	const label = providersLabel(picked);
 
-	const currentLabel =
-		options.find((option) => option.value === (current ?? "all"))?.label ?? "";
+	function pick(next: BudgetProvider[]) {
+		// At least one: an empty pick would show nothing at all.
+		if (next.length === 0) return;
+		const isEveryone = next.length === PROVIDER_ORDER.length;
+		void navigate({
+			to: ".",
+			search: (prev: ProviderSearch) => ({
+				...prev,
+				// Lists show everyone by default, so "all" needs no param there.
+				provider: isEveryone && listsAll ? undefined : providerParam(next),
+			}),
+		});
+	}
+
+	function toggle(provider: BudgetProvider) {
+		pick(
+			picked.includes(provider)
+				? picked.filter((p) => p !== provider)
+				: [...picked, provider],
+		);
+	}
+
+	const trigger = (
+		<Button
+			variant="outline"
+			size={isCompact ? "sm" : "default"}
+			aria-label={`AI providers: ${label}`}
+			className={cn(
+				"justify-between gap-2",
+				isCompact ? "px-2" : "h-9 w-48 px-3",
+			)}
+			data-testid="provider-select"
+			data-providers={picked.join(",")}
+		/>
+	);
 
 	return (
 		<ControlField label="Provider" isCompact={isCompact}>
-			<Select
-				items={options}
-				value={current ?? "all"}
-				onValueChange={(value) => {
-					const parsed = BudgetProviderSchema.safeParse(value);
-					void navigate({
-						to: ".",
-						search: (prev: ProviderSearch) => ({
-							...prev,
-							provider: parsed.success ? parsed.data : undefined,
-						}),
-					});
-				}}
-			>
+			<Popover>
 				{isCompact ? (
 					<Tooltip>
-						<TooltipTrigger
-							render={
-								<SelectTrigger
-									size="sm"
-									aria-label={`AI provider: ${currentLabel}`}
-									className="w-auto gap-1.5 px-2"
-									data-testid="provider-select"
-								/>
-							}
-						>
-							<SelectValue>
-								{(value: string) => <Mark value={value} />}
-							</SelectValue>
+						<TooltipTrigger render={<PopoverTrigger render={trigger} />}>
+							<Marks providers={picked} />
 						</TooltipTrigger>
-						<TooltipContent>Provider: {currentLabel}</TooltipContent>
+						<TooltipContent>Providers: {label}</TooltipContent>
 					</Tooltip>
 				) : (
-					<SelectTrigger
-						aria-label="AI provider"
-						className="w-40 data-[size=default]:h-9"
-						data-testid="provider-select"
-					>
-						<SelectValue>
-							{(value: string) => (
-								<span className="flex items-center gap-2">
-									<Mark value={value} />
-									{options.find((option) => option.value === value)?.label}
-								</span>
-							)}
-						</SelectValue>
-					</SelectTrigger>
+					<PopoverTrigger render={trigger}>
+						<span className="flex min-w-0 items-center gap-2">
+							<Marks providers={picked} />
+							<span className="truncate">{label}</span>
+						</span>
+						<ChevronDownIcon className="text-muted-foreground" />
+					</PopoverTrigger>
 				)}
-				<SelectContent className="min-w-64">
-					{options.map((option) => (
-						<SelectItem
-							key={option.value}
-							value={option.value}
-							className="h-auto items-start py-2"
-						>
-							<Mark value={option.value} className="mt-0.5" />
-							<span className="flex flex-col gap-0.5 whitespace-normal">
-								<span className="leading-tight">{option.label}</span>
-								<span className="text-xs leading-tight text-muted-foreground">
-									{option.value === "all"
-										? "Every provider at once"
-										: PROVIDERS[option.value].description}
-								</span>
-							</span>
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
+				<PopoverContent
+					align="end"
+					className="w-72 p-1"
+					data-testid="provider-menu"
+				>
+					<fieldset className="flex flex-col">
+						<legend className="sr-only">AI providers</legend>
+						<Option
+							isChecked={isAll}
+							onToggle={() => pick([...PROVIDER_ORDER])}
+							mark={<LayersIcon className="size-4" />}
+							label="All providers"
+							description="Every provider, added up"
+							testId="provider-option-all"
+						/>
+						<div aria-hidden className="my-1 h-px bg-border" />
+						{PROVIDER_ORDER.map((provider) => (
+							<Option
+								key={provider}
+								isChecked={picked.includes(provider)}
+								isLast={picked.length === 1 && picked[0] === provider}
+								onToggle={() => toggle(provider)}
+								onOnly={() => pick([provider])}
+								mark={<ProviderLogo provider={provider} />}
+								label={PROVIDERS[provider].label}
+								description={PROVIDERS[provider].description}
+								testId={`provider-option-${provider}`}
+							/>
+						))}
+					</fieldset>
+					<p className="px-2 pt-1.5 pb-1 text-xs text-muted-foreground">
+						Several picked are added up. Changing amounts takes one.
+					</p>
+				</PopoverContent>
+			</Popover>
 		</ControlField>
 	);
 }
 
-/** The provider's logo, or a stack for "All providers". */
-function Mark({ value, className }: { value: string; className?: string }) {
-	const parsed = BudgetProviderSchema.safeParse(value);
-	return parsed.success ? (
-		<ProviderLogo provider={parsed.data} className={className} />
-	) : (
-		<LayersIcon className={className} />
+/**
+ * A provider to tick. "Only" beside it picks it alone, the quick way back from a combined
+ * view; the last one left can't be unticked.
+ */
+function Option({
+	isChecked,
+	isLast = false,
+	onToggle,
+	onOnly,
+	mark,
+	label,
+	description,
+	testId,
+}: {
+	isChecked: boolean;
+	isLast?: boolean;
+	onToggle: () => void;
+	onOnly?: () => void;
+	mark: React.ReactNode;
+	label: string;
+	description: string;
+	testId: string;
+}) {
+	return (
+		<div className="group flex items-center gap-1 rounded-md hover:bg-accent has-focus-visible:ring-1 has-focus-visible:ring-ring">
+			<label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5">
+				<input
+					type="checkbox"
+					checked={isChecked}
+					disabled={isLast}
+					onChange={onToggle}
+					className="sr-only"
+					data-testid={testId}
+				/>
+				<span
+					aria-hidden
+					className={cn(
+						"mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border border-input",
+						isChecked && "border-brand bg-brand text-white",
+					)}
+				>
+					{isChecked ? <CheckIcon className="size-3" /> : null}
+				</span>
+				<span className="mt-0.5 shrink-0">{mark}</span>
+				<span className="flex min-w-0 flex-col gap-0.5">
+					<span className="text-sm leading-tight">{label}</span>
+					<span className="text-xs leading-tight text-muted-foreground">
+						{description}
+					</span>
+				</span>
+			</label>
+			{onOnly ? (
+				<button
+					type="button"
+					onClick={onOnly}
+					aria-label={`Only ${label}`}
+					className="mr-1 shrink-0 rounded px-1.5 py-0.5 text-xs text-muted-foreground opacity-0 outline-none group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring"
+					data-testid={`${testId}-only`}
+				>
+					Only
+				</button>
+			) : null}
+		</div>
+	);
+}
+
+/** The picked providers' logos, overlapping a little; a stack icon for all of them. */
+function Marks({ providers }: { providers: BudgetProvider[] }) {
+	if (providers.length === PROVIDER_ORDER.length) {
+		return <LayersIcon className="size-4 shrink-0" />;
+	}
+	return (
+		<span className="flex shrink-0 items-center -space-x-1">
+			{providers.map((provider) => (
+				<span
+					key={provider}
+					className="flex size-5 items-center justify-center rounded-full bg-popover"
+				>
+					<ProviderLogo provider={provider} />
+				</span>
+			))}
+		</span>
 	);
 }

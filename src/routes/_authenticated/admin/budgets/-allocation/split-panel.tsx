@@ -20,8 +20,9 @@ import { SplitBar } from "./split-bar";
  */
 export function SplitPanel({ detail }: { detail: UnitDetail }) {
 	const { unit, children } = detail;
-	const canEdit = unit.permissions.canSplitBudget;
 	const provider = useProvider();
+	// A combined view adds budgets up; each provider's split is changed on its own.
+	const canEdit = unit.permissions.canSplitBudget && provider !== null;
 	const split = useMutation(splitBudgetMutationOptions());
 	const total = unit.budget + unit.topUp;
 	const bases: DraftBase[] = children.map((child) => ({
@@ -44,6 +45,7 @@ export function SplitPanel({ detail }: { detail: UnitDetail }) {
 		unit.kind === "department" ? "teams" : "departments and groups";
 
 	function apply() {
+		if (!provider) return;
 		split.mutate(
 			{
 				provider,
@@ -73,9 +75,11 @@ export function SplitPanel({ detail }: { detail: UnitDetail }) {
 		<Panel
 			title={`Split between ${childNoun}`}
 			description={
-				canEdit
-					? "Drag a divider to move money between neighbours, or type exact amounts. Nothing changes until you apply."
-					: `How ${unit.name}'s budget is split. Admins change it.`
+				!provider
+					? "Added up across providers. Pick one provider to change it."
+					: canEdit
+						? "Drag a divider to move money between neighbours, or type exact amounts. Nothing changes until you apply."
+						: `How ${unit.name}'s budget is split. Admins change it.`
 			}
 			testId="allocation-split"
 		>

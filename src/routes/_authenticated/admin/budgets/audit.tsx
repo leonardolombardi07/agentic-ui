@@ -41,7 +41,7 @@ import {
 	PeriodSearchSchema,
 	periodOf,
 } from "./-shared/period-filter";
-import { PROVIDERS } from "./-shared/providers";
+import { PROVIDERS, providersOf } from "./-shared/providers";
 
 /** Kinds of decision, as people look for them; each covers one or more actions. */
 const KINDS = {
@@ -167,7 +167,7 @@ function Audit() {
 	const navigate = useNavigate({ from: Route.fullPath });
 	const { data: session } = useSuspenseQuery(budgetSessionQueryOptions());
 	const { data: entries } = useSuspenseQuery(auditLogQueryOptions());
-	const provider = Route.useSearch({ select: (s) => s.provider });
+	const picked = providersOf(search.provider);
 
 	const period = periodOf(search);
 	const kindActions: AuditAction[] | undefined = search.kind
@@ -176,7 +176,7 @@ function Audit() {
 	const shown = entries.filter(
 		(entry) =>
 			// Shared changes (managers) belong to every provider.
-			(!provider || entry.provider === null || entry.provider === provider) &&
+			(!picked || entry.provider === null || picked.includes(entry.provider)) &&
 			(!kindActions || kindActions.includes(entry.action)) &&
 			isInPeriod(entry.at, period) &&
 			matches(entry, search.q ?? ""),

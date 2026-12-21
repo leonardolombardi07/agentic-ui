@@ -16,7 +16,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import type { BudgetProvider, BudgetSession } from "@/lib/api/types/budgets";
+import type { BudgetSession } from "@/lib/api/types/budgets";
 
 type NavItem = {
 	to:
@@ -193,7 +193,8 @@ function CompactTab({
 }: {
 	item: NavItem;
 	count: number;
-	provider: BudgetProvider | undefined;
+	/** The URL's provider param, passed along as is. */
+	provider: string | undefined;
 }) {
 	const Icon = item.icon;
 	const label =

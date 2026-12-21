@@ -24,7 +24,11 @@ import { BarList, HistoryChart, SpendChart } from "./-shared/charts";
 import { pastCycles, thisCycle } from "./-shared/cycle";
 import { cycleNoun, forecastOf } from "./-shared/format";
 import { Panel } from "./-shared/meta";
-import { DEFAULT_PROVIDER, useProvider } from "./-shared/providers";
+import {
+	DEFAULT_PROVIDER,
+	providersOf,
+	useProviders,
+} from "./-shared/providers";
 
 const AllocationSearchSchema = z.object({
 	/** The selected unit. Absent: the first one the user manages. */
@@ -45,17 +49,17 @@ export const Route = createFileRoute(
 	validateSearch: AllocationSearchSchema,
 	loaderDeps: ({ search }) => ({
 		unit: search.unit,
-		provider: search.provider ?? DEFAULT_PROVIDER,
+		providers: providersOf(search.provider) ?? [DEFAULT_PROVIDER],
 	}),
 	loader: async ({ context: { queryClient }, deps }) => {
 		const units = await queryClient.ensureQueryData(
-			budgetUnitsQueryOptions(deps.provider),
+			budgetUnitsQueryOptions(deps.providers),
 		);
 		const unitId = resolveUnitId(units, deps.unit);
 		// Awaited, so picking a unit swaps the detail in one go instead of flashing a fallback.
 		if (unitId) {
 			await queryClient.ensureQueryData(
-				unitDetailQueryOptions(deps.provider, unitId),
+				unitDetailQueryOptions(deps.providers, unitId),
 			);
 		}
 	},
@@ -75,9 +79,9 @@ export const Route = createFileRoute(
  */
 function Allocation() {
 	const search = Route.useSearch();
-	const provider = useProvider();
+	const providers = useProviders();
 	const { data: session } = useSuspenseQuery(budgetSessionQueryOptions());
-	const { data: units } = useSuspenseQuery(budgetUnitsQueryOptions(provider));
+	const { data: units } = useSuspenseQuery(budgetUnitsQueryOptions(providers));
 	const unitId = resolveUnitId(units, search.unit);
 
 	if (!unitId) {
@@ -95,7 +99,7 @@ function Allocation() {
 			<div className="@container relative min-w-0 flex-1 overflow-y-auto">
 				{/* Keyed: drafts belong to one unit and provider, and must not follow the user. */}
 				<UnitView
-					key={`${provider}:${unitId}`}
+					key={`${providers.join(",")}:${unitId}`}
 					unitId={unitId}
 					session={session}
 				/>
@@ -111,9 +115,9 @@ function UnitView({
 	unitId: string;
 	session: BudgetSession;
 }) {
-	const provider = useProvider();
+	const providers = useProviders();
 	const { data: detail } = useSuspenseQuery(
-		unitDetailQueryOptions(provider, unitId),
+		unitDetailQueryOptions(providers, unitId),
 	);
 	if (!detail) {
 		return (

@@ -42,9 +42,11 @@ const POLICIES: {
  * these are settings, not a split that has to add up.
  */
 export function RulesPanel({ unit }: { unit: BudgetUnit }) {
-	const canEdit =
-		unit.permissions.canSetBudget || unit.permissions.canSetMemberLimits;
 	const provider = useProvider();
+	// Rules are set per provider, so a combined view shows the first one's, read-only.
+	const canEdit =
+		(unit.permissions.canSetBudget || unit.permissions.canSetMemberLimits) &&
+		provider !== null;
 	const setRules = useMutation(setUnitRulesMutationOptions());
 	const inputId = useId();
 	const [newThreshold, setNewThreshold] = useState("");
@@ -57,6 +59,7 @@ export function RulesPanel({ unit }: { unit: BudgetUnit }) {
 		!unit.alertThresholds.includes(parsed);
 
 	function save(next: { policy?: LimitPolicy; alertThresholds?: number[] }) {
+		if (!provider) return;
 		setRules.mutate(
 			{
 				provider,
@@ -75,9 +78,11 @@ export function RulesPanel({ unit }: { unit: BudgetUnit }) {
 		<Panel
 			title="Rules"
 			description={
-				canEdit
-					? "Above 100% alerts on overage. Channels are each person's own choice, in Notifications."
-					: "Set by whoever defines this budget. You can see them, not change them. Above 100% alerts on overage."
+				!provider
+					? "Each provider has its own rules: these are the first one's. Pick one provider to change them."
+					: canEdit
+						? "Above 100% alerts on overage. Channels are each person's own choice, in Notifications."
+						: "Set by whoever defines this budget. You can see them, not change them. Above 100% alerts on overage."
 			}
 			testId="allocation-rules"
 		>

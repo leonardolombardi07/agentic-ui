@@ -25,8 +25,9 @@ import { RowHint } from "./split-panel";
  */
 export function PeoplePanel({ detail }: { detail: UnitDetail }) {
 	const { unit, allocations } = detail;
-	const canEdit = unit.permissions.canSetMemberLimits;
 	const provider = useProvider();
+	// A combined view adds limits up; each provider's limits are changed on their own.
+	const canEdit = unit.permissions.canSetMemberLimits && provider !== null;
 	const setLimits = useMutation(setMemberLimitsMutationOptions());
 	const total = unit.budget + unit.topUp;
 	const bases: DraftBase[] = allocations.map((alloc) => ({
@@ -53,6 +54,7 @@ export function PeoplePanel({ detail }: { detail: UnitDetail }) {
 	}
 
 	function apply() {
+		if (!provider) return;
 		setLimits.mutate(
 			{
 				provider,
@@ -78,9 +80,11 @@ export function PeoplePanel({ detail }: { detail: UnitDetail }) {
 		<Panel
 			title="People"
 			description={
-				canEdit
-					? `Personal limits inside ${unit.name}, ${perCycle(unit.cycle.cadence)} like its budget. Together they can't exceed it.`
-					: `Personal limits inside ${unit.name}, ${perCycle(unit.cycle.cadence)} like its budget. Its budget managers change them.`
+				!provider
+					? "Added up across providers. Pick one provider to change limits."
+					: canEdit
+						? `Personal limits inside ${unit.name}, ${perCycle(unit.cycle.cadence)} like its budget. Together they can't exceed it.`
+						: `Personal limits inside ${unit.name}, ${perCycle(unit.cycle.cadence)} like its budget. Its budget managers change them.`
 			}
 			action={
 				canEdit && bases.length > 1 ? (

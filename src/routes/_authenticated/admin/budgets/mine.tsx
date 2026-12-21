@@ -36,16 +36,22 @@ import {
 	UsageMeter,
 } from "./-shared/meta";
 import { ProviderStrip } from "./-shared/provider-strip";
-import { DEFAULT_PROVIDER, PROVIDERS, useProvider } from "./-shared/providers";
+import {
+	DEFAULT_PROVIDER,
+	providerParam,
+	providersLabel,
+	providersOf,
+	useProviders,
+} from "./-shared/providers";
 
 export const Route = createFileRoute("/_authenticated/admin/budgets/mine")({
 	loaderDeps: ({ search }) => ({
-		provider: search.provider ?? DEFAULT_PROVIDER,
+		providers: providersOf(search.provider) ?? [DEFAULT_PROVIDER],
 	}),
 	loader: ({ context: { queryClient }, deps }) =>
 		Promise.all([
 			queryClient.ensureQueryData(budgetSessionQueryOptions()),
-			queryClient.ensureQueryData(myBudgetQueryOptions(deps.provider)),
+			queryClient.ensureQueryData(myBudgetQueryOptions(deps.providers)),
 			queryClient.ensureQueryData(myProvidersQueryOptions()),
 			queryClient.ensureQueryData(budgetRequestsQueryOptions()),
 		]),
@@ -59,9 +65,9 @@ export const Route = createFileRoute("/_authenticated/admin/budgets/mine")({
  */
 function Mine() {
 	const { data: session } = useSuspenseQuery(budgetSessionQueryOptions());
-	const provider = useProvider();
+	const providers = useProviders();
 	const { data: allocations } = useSuspenseQuery(
-		myBudgetQueryOptions(provider),
+		myBudgetQueryOptions(providers),
 	);
 	const { data: totals } = useSuspenseQuery(myProvidersQueryOptions());
 	const { data: requests } = useSuspenseQuery(budgetRequestsQueryOptions());
@@ -79,7 +85,7 @@ function Mine() {
 					<h2 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
 						Your AI budget
 						<span className="font-normal text-muted-foreground">
-							{PROVIDERS[provider].label}
+							{providersLabel(providers)}
 						</span>
 						<HelpTip label="About your AI budget">
 							Each limit runs on its own cycle, shown on its card: a monthly
@@ -92,7 +98,7 @@ function Mine() {
 				</div>
 				<Link
 					to="/admin/budgets/requests"
-					search={{ new: true, provider }}
+					search={{ new: true, provider: providerParam(providers) }}
 					className={buttonVariants({ variant: "brand" })}
 					data-testid="mine-ask"
 				>
@@ -109,7 +115,7 @@ function Mine() {
 					daysTotal: session.daysInMonth,
 				}}
 				totals={totals}
-				active={provider}
+				active={providers}
 			/>
 
 			{allocations.length === 0 ? (

@@ -38,7 +38,7 @@ import {
 	PeriodSearchSchema,
 	periodOf,
 } from "./-shared/period-filter";
-import { DEFAULT_PROVIDER } from "./-shared/providers";
+import { DEFAULT_PROVIDER, providersOf } from "./-shared/providers";
 import { isWaitingOnMe } from "./-shared/waiting";
 
 const ShowSchema = z.enum(["open", "waiting", "decided", "mine", "all"]);
@@ -73,14 +73,15 @@ const RequestsSearchSchema = z.object({
 
 export const Route = createFileRoute("/_authenticated/admin/budgets/requests")({
 	validateSearch: RequestsSearchSchema,
-	loaderDeps: ({ search }) => ({ provider: search.provider }),
+	// A request is for one provider: the form starts on the first one picked.
+	loaderDeps: ({ search }) => ({
+		provider: providersOf(search.provider)?.[0] ?? DEFAULT_PROVIDER,
+	}),
 	loader: ({ context: { queryClient }, deps }) =>
 		Promise.all([
 			queryClient.ensureQueryData(budgetSessionQueryOptions()),
 			queryClient.ensureQueryData(budgetRequestsQueryOptions()),
-			queryClient.ensureQueryData(
-				requestTargetsQueryOptions(deps.provider ?? DEFAULT_PROVIDER),
-			),
+			queryClient.ensureQueryData(requestTargetsQueryOptions(deps.provider)),
 		]),
 	head: () => ({ meta: seo({ title: "Budget requests" }) }),
 	component: Requests,
@@ -158,8 +159,10 @@ function Requests() {
 	const navigate = Route.useNavigate();
 	const { data: session } = useSuspenseQuery(budgetSessionQueryOptions());
 	const { data: requests } = useSuspenseQuery(budgetRequestsQueryOptions());
+	const picked = providersOf(search.provider);
+	const formProvider = picked?.[0] ?? DEFAULT_PROVIDER;
 	const { data: targets } = useSuspenseQuery(
-		requestTargetsQueryOptions(search.provider ?? DEFAULT_PROVIDER),
+		requestTargetsQueryOptions(formProvider),
 	);
 	const width = panelStore.useStore((state) => state.width);
 	const widthAtDragStart = useRef(width);
@@ -181,7 +184,7 @@ function Requests() {
 	const rows = sortRequests(
 		shownBy(show, requests, session).filter(
 			(request) =>
-				(!search.provider || request.provider === search.provider) &&
+				(!picked || picked.includes(request.provider)) &&
 				(!search.level || request.level === search.level) &&
 				isInPeriod(request.createdAt, period) &&
 				matches(request, search.q ?? ""),
@@ -449,7 +452,7 @@ function Requests() {
 						{search.new ? (
 							<NewRequest
 								initialTargets={targets}
-								initialProvider={search.provider ?? DEFAULT_PROVIDER}
+								initialProvider={formProvider}
 								initialTarget={search.target ?? 0}
 								onClose={closePanel}
 								onCreated={(id) =>

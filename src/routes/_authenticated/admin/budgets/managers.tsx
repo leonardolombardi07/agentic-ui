@@ -26,7 +26,7 @@ export const Route = createFileRoute("/_authenticated/admin/budgets/managers")({
 		Promise.all([
 			queryClient.ensureQueryData(budgetSessionQueryOptions()),
 			// Managers are the same on every provider: any one gives the units.
-			queryClient.ensureQueryData(budgetUnitsQueryOptions(DEFAULT_PROVIDER)),
+			queryClient.ensureQueryData(budgetUnitsQueryOptions([DEFAULT_PROVIDER])),
 			queryClient.ensureQueryData(budgetDirectoryQueryOptions()),
 		]),
 	head: () => ({
@@ -46,7 +46,7 @@ export const Route = createFileRoute("/_authenticated/admin/budgets/managers")({
 function Managers() {
 	const { data: session } = useSuspenseQuery(budgetSessionQueryOptions());
 	const { data: units } = useSuspenseQuery(
-		budgetUnitsQueryOptions(DEFAULT_PROVIDER),
+		budgetUnitsQueryOptions([DEFAULT_PROVIDER]),
 	);
 	const { data: directory } = useSuspenseQuery(budgetDirectoryQueryOptions());
 	const setManager = useMutation(setBudgetManagerMutationOptions());

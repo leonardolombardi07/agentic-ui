@@ -245,7 +245,7 @@ function BudgetTile({ detail }: { detail: UnitDetail }) {
 	const isEditing = draft !== undefined;
 
 	function save() {
-		if (draft === undefined) return;
+		if (draft === undefined || !provider) return;
 		if (draft === unit.budget) {
 			setDraft(undefined);
 			return;
@@ -271,7 +271,7 @@ function BudgetTile({ detail }: { detail: UnitDetail }) {
 		>
 			<span className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
 				Budget {perCycle(unit.cycle.cadence)}
-				{unit.permissions.canSetBudget && !isEditing ? (
+				{unit.permissions.canSetBudget && provider && !isEditing ? (
 					<Tooltip>
 						<TooltipTrigger
 							render={

@@ -22,7 +22,8 @@ export function ProviderStrip({
 	/** What the totals are measured over: the budget's cycle, or a month for mixed ones. */
 	cycle: Pace & { cadence?: BudgetCadence };
 	totals: ProviderTotal[];
-	active: BudgetProvider;
+	/** The providers the page adds up; one card each is highlighted. */
+	active: BudgetProvider[];
 }) {
 	return (
 		<nav
@@ -31,12 +32,13 @@ export function ProviderStrip({
 			data-testid="overview-providers"
 		>
 			{totals.map((total) => {
-				const isActive = total.provider === active;
+				const isActive = active.includes(total.provider);
 				return (
 					<Link
 						key={total.provider}
 						to="."
-						search={(prev: { provider?: BudgetProvider }) => ({
+						// A card shows that provider alone.
+						search={(prev: { provider?: string }) => ({
 							...prev,
 							provider: total.provider,
 						})}

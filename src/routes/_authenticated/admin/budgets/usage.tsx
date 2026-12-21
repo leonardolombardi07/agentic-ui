@@ -26,7 +26,12 @@ import {
 	periodOf,
 	presetRange,
 } from "./-shared/period-filter";
-import { DEFAULT_PROVIDER, PROVIDERS, useProvider } from "./-shared/providers";
+import {
+	DEFAULT_PROVIDER,
+	providersLabel,
+	providersOf,
+	useProviders,
+} from "./-shared/providers";
 import {
 	byDay,
 	byPerson,
@@ -55,13 +60,14 @@ const UsageSearchSchema = z.object({
 export const Route = createFileRoute("/_authenticated/admin/budgets/usage")({
 	validateSearch: UsageSearchSchema,
 	loaderDeps: ({ search }) => ({
-		provider: search.provider ?? DEFAULT_PROVIDER,
+		provider: search.provider,
+		providers: providersOf(search.provider) ?? [DEFAULT_PROVIDER],
 	}),
 	loader: async ({ context: { queryClient }, deps }) => {
 		const [session] = await Promise.all([
 			queryClient.ensureQueryData(budgetSessionQueryOptions()),
-			queryClient.ensureQueryData(usageQueryOptions(deps.provider)),
-			queryClient.ensureQueryData(budgetUnitsQueryOptions(deps.provider)),
+			queryClient.ensureQueryData(usageQueryOptions(deps.providers)),
+			queryClient.ensureQueryData(budgetUnitsQueryOptions(deps.providers)),
 		]);
 		// Usage is about the people one manages; everyone else has My budget.
 		if (!session.managesAnything) {
@@ -110,10 +116,10 @@ function unitOptions(
 function Usage() {
 	const search = Route.useSearch();
 	const navigate = useNavigate({ from: Route.fullPath });
-	const provider = useProvider();
+	const providers = useProviders();
 	const { data: session } = useSuspenseQuery(budgetSessionQueryOptions());
-	const { data: rows } = useSuspenseQuery(usageQueryOptions(provider));
-	const { data: units } = useSuspenseQuery(budgetUnitsQueryOptions(provider));
+	const { data: rows } = useSuspenseQuery(usageQueryOptions(providers));
+	const { data: units } = useSuspenseQuery(budgetUnitsQueryOptions(providers));
 
 	const { today } = session;
 	const monthSoFar = presetRange("this-month", today);
@@ -158,7 +164,7 @@ function Usage() {
 				<h2 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
 					Usage by person
 					<span className="font-normal text-muted-foreground">
-						{PROVIDERS[provider].label}
+						{providersLabel(providers)}
 					</span>
 					<HelpTip label="About usage">
 						{formatRange(range)}, {daysIn(period)} days. Only the teams and
