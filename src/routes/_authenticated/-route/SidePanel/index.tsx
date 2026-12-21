@@ -1,12 +1,20 @@
-import { Suspense, useRef } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { resizeDrag } from "@/lib/resize-drag";
-import { SIDEBAR_WIDTH, sidebar, useSidebar } from "../sidebar-store";
-import { useIsFocusMode } from "../use-main-mode";
+import {
+	SIDEBAR_WIDTH,
+	sidebar,
+	useIsRevealedOnPage,
+	useSidebar,
+} from "../sidebar-store";
+import { useIsFocusMode, useIsPanelHiddenByPage } from "../use-main-mode";
 import { AgentsView } from "./AgentsView";
 import { SessionsView } from "./SessionsView";
 
-/** Depends on client state only, never on the route. Has its own Suspense boundary. */
+/**
+ * Its content depends on client state only, never on the route; the route only says
+ * whether it fits (full-width pages hide it). Has its own Suspense boundary.
+ */
 export function SidePanel() {
 	const open = useSidebar((s) => s.open);
 	const view = useSidebar((s) => s.view);
@@ -15,7 +23,15 @@ export function SidePanel() {
 	// Hidden, not closed: leaving focus mode brings it back as it was.
 	const isFocusMode = useIsFocusMode();
 
-	if (!open || isFocusMode) return null;
+	const isHiddenByPage = useIsPanelHiddenByPage();
+	const isRevealedOnPage = useIsRevealedOnPage();
+
+	// Shown on a full-width page only while that page is open: leaving it hides it again.
+	useEffect(() => {
+		if (!isHiddenByPage) sidebar.unrevealOnPage();
+	}, [isHiddenByPage]);
+
+	if (isHiddenByPage ? !isRevealedOnPage : !open || isFocusMode) return null;
 
 	return (
 		<aside

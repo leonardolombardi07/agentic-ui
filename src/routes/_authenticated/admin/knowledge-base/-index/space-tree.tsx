@@ -226,7 +226,7 @@ function SpaceItem({
 	return (
 		<li {...dropProps}>
 			<Link
-				to="/knowledge-base"
+				to="/admin/knowledge-base"
 				search={{ space: space.id }}
 				aria-current={isActive ? "page" : undefined}
 				className={cn(

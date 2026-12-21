@@ -165,7 +165,7 @@ function Hit({ hit, terms }: { hit: SearchHit; terms: string[] }) {
 			<div className="flex min-w-0 flex-1 flex-col gap-1">
 				{node.kind === "folder" ? (
 					<Link
-						to="/knowledge-base"
+						to="/admin/knowledge-base"
 						search={{ space: space.id, folder: node.id }}
 						className={hitLinkClassName}
 					>

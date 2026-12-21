@@ -1,0 +1,226 @@
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { SplitIcon } from "lucide-react";
+import { z } from "zod";
+import { buttonVariants } from "@/components/ui/button";
+import {
+	budgetSessionQueryOptions,
+	budgetUnitsQueryOptions,
+	unitDetailQueryOptions,
+} from "@/lib/api/budgets/queries";
+import type {
+	BudgetSession,
+	BudgetUnit,
+	UnitDetail,
+} from "@/lib/api/types/budgets";
+import { seo } from "@/lib/seo";
+import { PeoplePanel } from "./-allocation/people-panel";
+import { RulesPanel } from "./-allocation/rules-panel";
+import { SplitPanel } from "./-allocation/split-panel";
+import { UnitHeader } from "./-allocation/unit-header";
+import { UnitTree } from "./-allocation/unit-tree";
+import { BarList, HistoryChart, SpendChart } from "./-shared/charts";
+import { forecastOf } from "./-shared/format";
+import { Panel } from "./-shared/meta";
+import { DEFAULT_PROVIDER, useProvider } from "./-shared/providers";
+
+const AllocationSearchSchema = z.object({
+	/** The selected unit. Absent: the first one the user manages. */
+	unit: z.string().optional(),
+});
+
+/** The unit to show: the one asked for, else the top of what the user manages. */
+function resolveUnitId(
+	units: BudgetUnit[],
+	unitId: string | undefined,
+): string | undefined {
+	return unitId ?? units[0]?.id;
+}
+
+export const Route = createFileRoute(
+	"/_authenticated/admin/budgets/allocation",
+)({
+	validateSearch: AllocationSearchSchema,
+	loaderDeps: ({ search }) => ({
+		unit: search.unit,
+		provider: search.provider ?? DEFAULT_PROVIDER,
+	}),
+	loader: async ({ context: { queryClient }, deps }) => {
+		const units = await queryClient.ensureQueryData(
+			budgetUnitsQueryOptions(deps.provider),
+		);
+		const unitId = resolveUnitId(units, deps.unit);
+		// Awaited, so picking a unit swaps the detail in one go instead of flashing a fallback.
+		if (unitId) {
+			await queryClient.ensureQueryData(
+				unitDetailQueryOptions(deps.provider, unitId),
+			);
+		}
+	},
+	head: () => ({
+		meta: seo({
+			title: "Budget allocation",
+			description:
+				"Split AI budgets between departments, teams, groups and people.",
+		}),
+	}),
+	component: Allocation,
+});
+
+/**
+ * Where budgets are defined: the units the user manages on the left, and the selected
+ * one on the right, with its split between children or people, its rules and its spend.
+ */
+function Allocation() {
+	const search = Route.useSearch();
+	const provider = useProvider();
+	const { data: session } = useSuspenseQuery(budgetSessionQueryOptions());
+	const { data: units } = useSuspenseQuery(budgetUnitsQueryOptions(provider));
+	const unitId = resolveUnitId(units, search.unit);
+
+	if (!unitId) {
+		return (
+			<EmptyState
+				title="No budgets to allocate"
+				description="You don't manage any budget. Your own limits are in My budget."
+			/>
+		);
+	}
+
+	return (
+		<div className="flex h-full min-h-0" data-testid="allocation">
+			<UnitTree units={units} activeUnitId={unitId} month={session} />
+			<div className="@container relative min-w-0 flex-1 overflow-y-auto">
+				{/* Keyed: drafts belong to one unit and provider, and must not follow the user. */}
+				<UnitView
+					key={`${provider}:${unitId}`}
+					unitId={unitId}
+					session={session}
+				/>
+			</div>
+		</div>
+	);
+}
+
+function UnitView({
+	unitId,
+	session,
+}: {
+	unitId: string;
+	session: BudgetSession;
+}) {
+	const provider = useProvider();
+	const { data: detail } = useSuspenseQuery(
+		unitDetailQueryOptions(provider, unitId),
+	);
+	if (!detail) {
+		return (
+			<EmptyState
+				title="Budget not available"
+				description="It doesn't exist, or you don't manage it."
+			/>
+		);
+	}
+	return <UnitBody detail={detail} session={session} />;
+}
+
+function UnitBody({
+	detail,
+	session,
+}: {
+	detail: UnitDetail;
+	session: BudgetSession;
+}) {
+	const { unit } = detail;
+	const limit = unit.budget + unit.topUp;
+	const hasPeople = unit.kind === "team" || unit.kind === "group";
+	const month = detail.daily[0]?.date.slice(0, 7) ?? "2026-12";
+
+	return (
+		<div className="mx-auto flex max-w-6xl flex-col gap-5 p-6">
+			<UnitHeader detail={detail} session={session} />
+
+			<Panel
+				title="Spend this month"
+				description="Accumulated spend against the budget. The dashed line is where this pace ends the month."
+				testId="allocation-spend-chart"
+			>
+				<SpendChart
+					daily={detail.daily}
+					budget={limit}
+					daysInMonth={session.daysInMonth}
+				/>
+			</Panel>
+
+			{detail.children.length > 0 ? (
+				<SplitPanel detail={detail} session={session} />
+			) : null}
+			{hasPeople ? <PeoplePanel detail={detail} session={session} /> : null}
+
+			<div className="grid grid-cols-1 gap-5 @4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+				<Panel
+					title="Last six months"
+					description="Spent per month; the dashed cap is that month's budget. This month shows its forecast lighter."
+					testId="allocation-history"
+				>
+					<HistoryChart
+						history={detail.history}
+						current={{
+							month,
+							spent: unit.spent,
+							forecast: forecastOf(unit.spent, session),
+							budget: limit,
+						}}
+					/>
+				</Panel>
+				<Panel
+					title="Spend by model"
+					description="This month, so far."
+					testId="allocation-by-model"
+				>
+					<BarList
+						items={detail.byModel.map((entry) => ({
+							id: entry.model,
+							label: entry.model,
+							value: entry.amount,
+						}))}
+					/>
+				</Panel>
+			</div>
+
+			<RulesPanel unit={unit} />
+		</div>
+	);
+}
+
+function EmptyState({
+	title,
+	description,
+}: {
+	title: string;
+	description: string;
+}) {
+	return (
+		<div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+			<SplitIcon className="size-8 text-muted-foreground" aria-hidden />
+			<div className="flex flex-col gap-1">
+				<h2 className="text-base font-medium">{title}</h2>
+				<p className="text-sm text-muted-foreground">{description}</p>
+			</div>
+			<div className="flex gap-2">
+				<Link
+					to="/admin/budgets/allocation"
+					className={buttonVariants({ variant: "outline" })}
+				>
+					Back to allocation
+				</Link>
+				<Link
+					to="/admin/budgets/mine"
+					className={buttonVariants({ variant: "ghost" })}
+				>
+					My budget
+				</Link>
+			</div>
+		</div>
+	);
+}

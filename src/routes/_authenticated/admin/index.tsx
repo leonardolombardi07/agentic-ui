@@ -1,17 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { seo } from "@/lib/seo";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
+/** Budgets are the only admin topic so far: the admin home is their overview. */
 export const Route = createFileRoute("/_authenticated/admin/")({
-	head: () => ({
-		meta: seo({
-			title: "Admin",
-			description: "Manage the workspace's agents, users and settings.",
-		}),
-	}),
-	component: Admin,
+	beforeLoad: () => {
+		throw redirect({ to: "/admin/budgets", replace: true });
+	},
 });
-
-/** Admin page - placeholder until the page itself is designed. */
-function Admin() {
-	return null;
-}

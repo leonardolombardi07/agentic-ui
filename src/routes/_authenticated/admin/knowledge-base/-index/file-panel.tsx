@@ -146,7 +146,7 @@ export function FilePanel({
 							<TooltipTrigger
 								render={
 									<Link
-										to="/knowledge-base"
+										to="/admin/knowledge-base"
 										search={{
 											space: file.space.id,
 											folder: file.node.parentId ?? undefined,

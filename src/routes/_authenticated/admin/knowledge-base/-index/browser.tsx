@@ -253,7 +253,7 @@ function Breadcrumb({
 					onDropFiles={(entries) => onDropFiles(null, entries)}
 				>
 					<Link
-						to="/knowledge-base"
+						to="/admin/knowledge-base"
 						search={{ space: space.id }}
 						className={crumbClassName}
 					>
@@ -278,7 +278,7 @@ function Breadcrumb({
 								className="size-4 shrink-0 text-text-dim"
 							/>
 							<Link
-								to="/knowledge-base"
+								to="/admin/knowledge-base"
 								search={{ space: space.id, folder: folder.id }}
 								className={crumbClassName}
 							>
@@ -449,7 +449,7 @@ function NodeRow({
 					/>
 					{node.kind === "folder" ? (
 						<Link
-							to="/knowledge-base"
+							to="/admin/knowledge-base"
 							search={{ space: node.spaceId, folder: node.id }}
 							draggable={false}
 							className="min-w-0 truncate rounded-sm font-medium outline-none hover:underline focus-visible:ring-1 focus-visible:ring-ring"

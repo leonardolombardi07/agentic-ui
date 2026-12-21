@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { z } from "zod";
 import { createPersistedStore } from "@/lib/store";
 
@@ -35,7 +36,40 @@ export function useSidebar<S>(
 	return store.useStore(selector);
 }
 
+/*
+ * Whether the panel was asked for on a page that hides it. Not persisted: it lasts until
+ * the user leaves that page, so coming back gets the full-width page again.
+ */
+let revealedOnPage = false;
+const revealListeners = new Set<() => void>();
+
+function setRevealedOnPage(next: boolean) {
+	if (revealedOnPage === next) return;
+	revealedOnPage = next;
+	for (const listener of revealListeners) listener();
+}
+
+export function useIsRevealedOnPage(): boolean {
+	return useSyncExternalStore(
+		(listener) => {
+			revealListeners.add(listener);
+			return () => revealListeners.delete(listener);
+		},
+		() => revealedOnPage,
+		() => false,
+	);
+}
+
 export const sidebar = {
+	/** On a page that hides the panel: show `view` there, until the user leaves the page. */
+	revealOnPage(view: SidebarView) {
+		store.setState((s) => (s.view === view ? s : { ...s, view }));
+		setRevealedOnPage(true);
+	},
+	/** Hide it again (the page was left, or the user toggled the shown view off). */
+	unrevealOnPage() {
+		setRevealedOnPage(false);
+	},
 	/** Open `view`, or collapse the panel if it's already the visible view (VSCode behaviour). */
 	toggleView(view: SidebarView) {
 		store.setState((s) =>

@@ -26,6 +26,11 @@ declare module "@tanstack/react-router" {
 	interface StaticDataRouteOption {
 		/** What the main area shows for this route. Default: "page". */
 		main?: "workspace" | "page";
+		/**
+		 * "hidden": a full-width page (Admin) that keeps only the activity bar. The panel is
+		 * hidden, not closed: asking for it shows it, and leaving brings it back as it was.
+		 */
+		sidePanel?: "hidden";
 	}
 	interface HistoryState {
 		/** Which tab a history entry focused, so back/forward restore the exact group and tab. */

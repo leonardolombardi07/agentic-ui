@@ -1,0 +1,280 @@
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import {
+	ArrowRightIcon,
+	OctagonPauseIcon,
+	PlusIcon,
+	ShieldCheckIcon,
+} from "lucide-react";
+import { buttonVariants } from "@/components/ui/button";
+import {
+	budgetRequestsQueryOptions,
+	budgetSessionQueryOptions,
+	myBudgetQueryOptions,
+	myProvidersQueryOptions,
+} from "@/lib/api/budgets/queries";
+import type { BudgetSession, MyAllocation } from "@/lib/api/types/budgets";
+import { seo } from "@/lib/seo";
+import { StatusLine } from "./-requests/request-list";
+import { DailySparkline } from "./-shared/charts";
+import {
+	forecastOf,
+	formatDay,
+	formatMoney,
+	formatPercent,
+	formatRelative,
+	runOutDay,
+} from "./-shared/format";
+import { HelpTip } from "./-shared/help-tip";
+import {
+	HealthBadge,
+	Panel,
+	UNIT_KIND_ICONS,
+	UNIT_KIND_LABELS,
+	UsageMeter,
+} from "./-shared/meta";
+import { ProviderStrip } from "./-shared/provider-strip";
+import { DEFAULT_PROVIDER, PROVIDERS, useProvider } from "./-shared/providers";
+
+export const Route = createFileRoute("/_authenticated/admin/budgets/mine")({
+	loaderDeps: ({ search }) => ({
+		provider: search.provider ?? DEFAULT_PROVIDER,
+	}),
+	loader: ({ context: { queryClient }, deps }) =>
+		Promise.all([
+			queryClient.ensureQueryData(budgetSessionQueryOptions()),
+			queryClient.ensureQueryData(myBudgetQueryOptions(deps.provider)),
+			queryClient.ensureQueryData(myProvidersQueryOptions()),
+			queryClient.ensureQueryData(budgetRequestsQueryOptions()),
+		]),
+	head: () => ({ meta: seo({ title: "My AI budget" }) }),
+	component: Mine,
+});
+
+/**
+ * The view everyone has: how much AI they can still use this month, where it's charged,
+ * and a one-click way to ask for more before they run out rather than after.
+ */
+function Mine() {
+	const { data: session } = useSuspenseQuery(budgetSessionQueryOptions());
+	const provider = useProvider();
+	const { data: allocations } = useSuspenseQuery(
+		myBudgetQueryOptions(provider),
+	);
+	const { data: totals } = useSuspenseQuery(myProvidersQueryOptions());
+	const { data: requests } = useSuspenseQuery(budgetRequestsQueryOptions());
+	const mine = requests.filter(
+		(request) => request.requester.id === session.user.id,
+	);
+	const totalLimit = allocations.reduce((sum, a) => sum + a.limit + a.topUp, 0);
+	const totalSpent = allocations.reduce((sum, a) => sum + a.spent, 0);
+
+	return (
+		<div
+			className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-6 py-5"
+			data-testid="my-budget"
+		>
+			<div className="flex flex-wrap items-end justify-between gap-3">
+				<div className="flex flex-col gap-0.5">
+					<h2 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
+						Your AI budget
+						<span className="font-normal text-muted-foreground">
+							{PROVIDERS[provider].label}
+						</span>
+						<HelpTip label="About your AI budget">
+							{formatMoney(totalSpent)} of {formatMoney(totalLimit)} used in{" "}
+							{session.monthLabel}. Resets on the 1st.
+							{allocations.length > 1
+								? " Work for a group, in its agents and sessions, is charged to the group. Everything else is charged to your team."
+								: null}
+						</HelpTip>
+					</h2>
+				</div>
+				<Link
+					to="/admin/budgets/requests"
+					search={{ new: true, provider }}
+					className={buttonVariants({ variant: "brand" })}
+					data-testid="mine-ask"
+				>
+					<PlusIcon />
+					Ask for more
+				</Link>
+			</div>
+
+			<ProviderStrip session={session} totals={totals} active={provider} />
+
+			{allocations.length === 0 ? (
+				<p className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
+					You don't have an AI budget yet. It comes with joining a team.
+				</p>
+			) : (
+				<div className="grid grid-cols-1 gap-4 @3xl:grid-cols-2">
+					{allocations.map((allocation, index) => (
+						<AllocationCard
+							key={allocation.unitId}
+							session={session}
+							allocation={allocation}
+							targetIndex={index}
+						/>
+					))}
+				</div>
+			)}
+
+			<Panel
+				title="Your requests"
+				action={
+					mine.length > 0 ? (
+						<Link
+							to="/admin/budgets/requests"
+							search={{ show: "mine" }}
+							className={buttonVariants({ variant: "ghost", size: "sm" })}
+						>
+							See all
+							<ArrowRightIcon />
+						</Link>
+					) : null
+				}
+			>
+				{mine.length === 0 ? (
+					<p className="text-sm text-muted-foreground">
+						None yet. If you'll run short, ask early: approvers see your pace
+						next to the request.
+					</p>
+				) : (
+					<ul className="flex flex-col">
+						{mine.slice(0, 5).map((request) => (
+							<li
+								key={request.id}
+								className="border-b border-border last:border-0"
+							>
+								<Link
+									to="/admin/budgets/requests"
+									search={{ show: "mine", request: request.id }}
+									className="flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-foreground outline-none hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring"
+								>
+									<span className="flex min-w-0 flex-col gap-0.5">
+										<span className="truncate text-sm">
+											<span className="font-medium tabular-nums">
+												{formatMoney(request.amount)}
+											</span>{" "}
+											{request.kind === "raise" ? "a month" : "this month"} -{" "}
+											{request.unitName}
+										</span>
+										<StatusLine request={request} session={session} />
+									</span>
+									<span className="shrink-0 text-xs text-muted-foreground">
+										{formatRelative(request.createdAt, session.now)}
+									</span>
+								</Link>
+							</li>
+						))}
+					</ul>
+				)}
+			</Panel>
+		</div>
+	);
+}
+
+function AllocationCard({
+	session,
+	allocation,
+	targetIndex,
+}: {
+	session: BudgetSession;
+	allocation: MyAllocation;
+	/** Its position in the request form's list, to preselect it. */
+	targetIndex: number;
+}) {
+	const limit = allocation.limit + allocation.topUp;
+	const left = Math.max(0, limit - allocation.spent);
+	const forecast = forecastOf(allocation.spent, session);
+	const runsOut = runOutDay(allocation.spent, limit, session);
+	const Icon = UNIT_KIND_ICONS[allocation.unitKind];
+	const daysLeft = session.daysInMonth - session.dayOfMonth;
+
+	return (
+		<section
+			className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
+			data-testid="my-allocation"
+		>
+			<header className="flex items-start justify-between gap-3">
+				<div className="flex min-w-0 items-center gap-2">
+					<Icon className="size-4 shrink-0 text-muted-foreground" />
+					<div className="flex min-w-0 flex-col">
+						<h3 className="truncate text-sm font-medium">
+							{allocation.unitName}
+						</h3>
+						<span className="text-xs text-muted-foreground">
+							{UNIT_KIND_LABELS[allocation.unitKind]}
+							{allocation.isManager ? " - you manage it" : ""}
+						</span>
+					</div>
+				</div>
+				<HealthBadge spent={allocation.spent} limit={limit} month={session} />
+			</header>
+
+			<div className="flex flex-col gap-1">
+				<span className="text-3xl font-semibold tracking-tight tabular-nums">
+					{formatMoney(left)}
+				</span>
+				<span className="text-sm text-muted-foreground">
+					left of {formatMoney(limit)}
+					{allocation.topUp > 0
+						? ` (includes a ${formatMoney(allocation.topUp)} top-up)`
+						: ""}{" "}
+					- {daysLeft} days to go
+				</span>
+			</div>
+
+			<UsageMeter spent={allocation.spent} limit={limit} month={session} />
+
+			<p className="text-sm text-text-secondary">
+				{runsOut
+					? `At your pace you run out around ${formatDay(`${session.now.slice(0, 8)}${String(runsOut).padStart(2, "0")}T00:00:00Z`)}.`
+					: `At your pace you'll use ${formatPercent(limit > 0 ? forecast / limit : 0)} by month end.`}
+			</p>
+
+			<div className="flex flex-col gap-1">
+				<DailySparkline
+					daily={allocation.daily}
+					limitPerDay={limit / session.daysInMonth}
+					height={48}
+				/>
+				<span className="text-xs text-muted-foreground">
+					Daily spend. The dashed line is the pace your limit allows.
+				</span>
+			</div>
+
+			<div className="flex items-start gap-2 rounded-lg bg-accent p-3 text-xs text-muted-foreground">
+				{allocation.policy === "block" ? (
+					<OctagonPauseIcon className="mt-px size-4 shrink-0" />
+				) : (
+					<ShieldCheckIcon className="mt-px size-4 shrink-0" />
+				)}
+				<span>
+					{allocation.policy === "block"
+						? "At the limit, AI stops for you here until the 1st or a top-up."
+						: "At the limit you keep working; your managers are told."}{" "}
+					Requests go to {allocation.approverNames.join(" and ") || "an admin"}.
+				</span>
+			</div>
+
+			<Link
+				to="/admin/budgets/requests"
+				search={(prev) => ({
+					new: true,
+					target: targetIndex,
+					provider: prev.provider ?? DEFAULT_PROVIDER,
+				})}
+				className={buttonVariants({
+					variant: "outline",
+					className: "self-start",
+				})}
+				data-testid="my-allocation-ask"
+			>
+				<PlusIcon />
+				Ask for more here
+			</Link>
+		</section>
+	);
+}

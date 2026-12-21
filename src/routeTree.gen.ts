@@ -10,9 +10,11 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as AuthenticatedAdminRouteRouteImport } from './routes/_authenticated/admin/route'
 import { Route as AuthenticatedSessionsRouteRouteImport } from './routes/_authenticated/sessions/route'
 import { Route as AuthenticatedhomeIndexRouteImport } from './routes/_authenticated/(home)/index'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
+import { Route as AuthenticatedAdminBudgetsRouteRouteImport } from './routes/_authenticated/admin/budgets/route'
 import { Route as AuthenticatedAgentsIndexRouteImport } from './routes/_authenticated/agents/index'
 import { Route as AuthenticatedConnectorsIndexRouteImport } from './routes/_authenticated/connectors/index'
 import { Route as AuthenticatedKnowledgeBaseIndexRouteImport } from './routes/_authenticated/knowledge-base/index'
@@ -23,6 +25,16 @@ import { Route as AuthenticatedSessionsAllRouteImport } from './routes/_authenti
 import { Route as AuthenticatedSessionsNewRouteImport } from './routes/_authenticated/sessions/new'
 import { Route as AuthenticatedSkillsIndexRouteImport } from './routes/_authenticated/skills/index'
 import { Route as ApiChatIndexRouteImport } from './routes/api/chat/index'
+import { Route as AuthenticatedAdminBudgetsIndexRouteImport } from './routes/_authenticated/admin/budgets/index'
+import { Route as AuthenticatedAdminBudgetsAllocationRouteImport } from './routes/_authenticated/admin/budgets/allocation'
+import { Route as AuthenticatedAdminBudgetsAuditRouteImport } from './routes/_authenticated/admin/budgets/audit'
+import { Route as AuthenticatedAdminBudgetsManagersRouteImport } from './routes/_authenticated/admin/budgets/managers'
+import { Route as AuthenticatedAdminBudgetsMineRouteImport } from './routes/_authenticated/admin/budgets/mine'
+import { Route as AuthenticatedAdminBudgetsNotificationsRouteImport } from './routes/_authenticated/admin/budgets/notifications'
+import { Route as AuthenticatedAdminBudgetsRequestsRouteImport } from './routes/_authenticated/admin/budgets/requests'
+import { Route as AuthenticatedAdminBudgetsUsageRouteImport } from './routes/_authenticated/admin/budgets/usage'
+import { Route as AuthenticatedAdminKnowledgeBaseIndexRouteImport } from './routes/_authenticated/admin/knowledge-base/index'
+import { Route as AuthenticatedAdminKnowledgeBaseHowToUseRouteImport } from './routes/_authenticated/admin/knowledge-base/how-to-use'
 import { Route as AuthenticatedAgentsAgentIdIndexRouteImport } from './routes/_authenticated/agents/$agentId/index'
 import { Route as AuthenticatedConnectorsConnectorIdIndexRouteImport } from './routes/_authenticated/connectors/$connectorId/index'
 import { Route as AuthenticatedFilesFileIdIndexRouteImport } from './routes/_authenticated/files/$fileId/index'
@@ -36,6 +48,11 @@ const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAdminRouteRoute = AuthenticatedAdminRouteRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedSessionsRouteRoute =
   AuthenticatedSessionsRouteRouteImport.update({
     id: '/sessions',
@@ -48,10 +65,16 @@ const AuthenticatedhomeIndexRoute = AuthenticatedhomeIndexRouteImport.update({
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedAdminIndexRoute = AuthenticatedAdminIndexRouteImport.update({
-  id: '/admin/',
-  path: '/admin/',
-  getParentRoute: () => AuthenticatedRouteRoute,
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthenticatedAdminRouteRoute,
 } as any)
+const AuthenticatedAdminBudgetsRouteRoute =
+  AuthenticatedAdminBudgetsRouteRouteImport.update({
+    id: '/budgets',
+    path: '/budgets',
+    getParentRoute: () => AuthenticatedAdminRouteRoute,
+  } as any)
 const AuthenticatedAgentsIndexRoute =
   AuthenticatedAgentsIndexRouteImport.update({
     id: '/agents/',
@@ -111,6 +134,66 @@ const ApiChatIndexRoute = ApiChatIndexRouteImport.update({
   path: '/api/chat/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAdminBudgetsIndexRoute =
+  AuthenticatedAdminBudgetsIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AuthenticatedAdminBudgetsRouteRoute,
+  } as any)
+const AuthenticatedAdminBudgetsAllocationRoute =
+  AuthenticatedAdminBudgetsAllocationRouteImport.update({
+    id: '/allocation',
+    path: '/allocation',
+    getParentRoute: () => AuthenticatedAdminBudgetsRouteRoute,
+  } as any)
+const AuthenticatedAdminBudgetsAuditRoute =
+  AuthenticatedAdminBudgetsAuditRouteImport.update({
+    id: '/audit',
+    path: '/audit',
+    getParentRoute: () => AuthenticatedAdminBudgetsRouteRoute,
+  } as any)
+const AuthenticatedAdminBudgetsManagersRoute =
+  AuthenticatedAdminBudgetsManagersRouteImport.update({
+    id: '/managers',
+    path: '/managers',
+    getParentRoute: () => AuthenticatedAdminBudgetsRouteRoute,
+  } as any)
+const AuthenticatedAdminBudgetsMineRoute =
+  AuthenticatedAdminBudgetsMineRouteImport.update({
+    id: '/mine',
+    path: '/mine',
+    getParentRoute: () => AuthenticatedAdminBudgetsRouteRoute,
+  } as any)
+const AuthenticatedAdminBudgetsNotificationsRoute =
+  AuthenticatedAdminBudgetsNotificationsRouteImport.update({
+    id: '/notifications',
+    path: '/notifications',
+    getParentRoute: () => AuthenticatedAdminBudgetsRouteRoute,
+  } as any)
+const AuthenticatedAdminBudgetsRequestsRoute =
+  AuthenticatedAdminBudgetsRequestsRouteImport.update({
+    id: '/requests',
+    path: '/requests',
+    getParentRoute: () => AuthenticatedAdminBudgetsRouteRoute,
+  } as any)
+const AuthenticatedAdminBudgetsUsageRoute =
+  AuthenticatedAdminBudgetsUsageRouteImport.update({
+    id: '/usage',
+    path: '/usage',
+    getParentRoute: () => AuthenticatedAdminBudgetsRouteRoute,
+  } as any)
+const AuthenticatedAdminKnowledgeBaseIndexRoute =
+  AuthenticatedAdminKnowledgeBaseIndexRouteImport.update({
+    id: '/knowledge-base/',
+    path: '/knowledge-base/',
+    getParentRoute: () => AuthenticatedAdminRouteRoute,
+  } as any)
+const AuthenticatedAdminKnowledgeBaseHowToUseRoute =
+  AuthenticatedAdminKnowledgeBaseHowToUseRouteImport.update({
+    id: '/knowledge-base/how-to-use',
+    path: '/knowledge-base/how-to-use',
+    getParentRoute: () => AuthenticatedAdminRouteRoute,
+  } as any)
 const AuthenticatedAgentsAgentIdIndexRoute =
   AuthenticatedAgentsAgentIdIndexRouteImport.update({
     id: '/agents/$agentId/',
@@ -161,7 +244,9 @@ const ApiSessionsSessionIdFilesIndexRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedhomeIndexRoute
+  '/admin': typeof AuthenticatedAdminRouteRouteWithChildren
   '/sessions': typeof AuthenticatedSessionsRouteRouteWithChildren
+  '/admin/budgets': typeof AuthenticatedAdminBudgetsRouteRouteWithChildren
   '/knowledge-base/how-to-use': typeof AuthenticatedKnowledgeBaseHowToUseRoute
   '/sessions/all': typeof AuthenticatedSessionsAllRoute
   '/sessions/new': typeof AuthenticatedSessionsNewRoute
@@ -173,6 +258,16 @@ export interface FileRoutesByFullPath {
   '/sessions/': typeof AuthenticatedSessionsIndexRoute
   '/skills/': typeof AuthenticatedSkillsIndexRoute
   '/api/chat/': typeof ApiChatIndexRoute
+  '/admin/budgets/allocation': typeof AuthenticatedAdminBudgetsAllocationRoute
+  '/admin/budgets/audit': typeof AuthenticatedAdminBudgetsAuditRoute
+  '/admin/budgets/managers': typeof AuthenticatedAdminBudgetsManagersRoute
+  '/admin/budgets/mine': typeof AuthenticatedAdminBudgetsMineRoute
+  '/admin/budgets/notifications': typeof AuthenticatedAdminBudgetsNotificationsRoute
+  '/admin/budgets/requests': typeof AuthenticatedAdminBudgetsRequestsRoute
+  '/admin/budgets/usage': typeof AuthenticatedAdminBudgetsUsageRoute
+  '/admin/knowledge-base/how-to-use': typeof AuthenticatedAdminKnowledgeBaseHowToUseRoute
+  '/admin/budgets/': typeof AuthenticatedAdminBudgetsIndexRoute
+  '/admin/knowledge-base/': typeof AuthenticatedAdminKnowledgeBaseIndexRoute
   '/agents/$agentId/': typeof AuthenticatedAgentsAgentIdIndexRoute
   '/connectors/$connectorId/': typeof AuthenticatedConnectorsConnectorIdIndexRoute
   '/files/$fileId/': typeof AuthenticatedFilesFileIdIndexRoute
@@ -195,6 +290,16 @@ export interface FileRoutesByTo {
   '/sessions': typeof AuthenticatedSessionsIndexRoute
   '/skills': typeof AuthenticatedSkillsIndexRoute
   '/api/chat': typeof ApiChatIndexRoute
+  '/admin/budgets/allocation': typeof AuthenticatedAdminBudgetsAllocationRoute
+  '/admin/budgets/audit': typeof AuthenticatedAdminBudgetsAuditRoute
+  '/admin/budgets/managers': typeof AuthenticatedAdminBudgetsManagersRoute
+  '/admin/budgets/mine': typeof AuthenticatedAdminBudgetsMineRoute
+  '/admin/budgets/notifications': typeof AuthenticatedAdminBudgetsNotificationsRoute
+  '/admin/budgets/requests': typeof AuthenticatedAdminBudgetsRequestsRoute
+  '/admin/budgets/usage': typeof AuthenticatedAdminBudgetsUsageRoute
+  '/admin/knowledge-base/how-to-use': typeof AuthenticatedAdminKnowledgeBaseHowToUseRoute
+  '/admin/budgets': typeof AuthenticatedAdminBudgetsIndexRoute
+  '/admin/knowledge-base': typeof AuthenticatedAdminKnowledgeBaseIndexRoute
   '/agents/$agentId': typeof AuthenticatedAgentsAgentIdIndexRoute
   '/connectors/$connectorId': typeof AuthenticatedConnectorsConnectorIdIndexRoute
   '/files/$fileId': typeof AuthenticatedFilesFileIdIndexRoute
@@ -207,7 +312,9 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/_authenticated/admin': typeof AuthenticatedAdminRouteRouteWithChildren
   '/_authenticated/sessions': typeof AuthenticatedSessionsRouteRouteWithChildren
+  '/_authenticated/admin/budgets': typeof AuthenticatedAdminBudgetsRouteRouteWithChildren
   '/_authenticated/knowledge-base/how-to-use': typeof AuthenticatedKnowledgeBaseHowToUseRoute
   '/_authenticated/sessions/all': typeof AuthenticatedSessionsAllRoute
   '/_authenticated/sessions/new': typeof AuthenticatedSessionsNewRoute
@@ -220,6 +327,16 @@ export interface FileRoutesById {
   '/_authenticated/sessions/': typeof AuthenticatedSessionsIndexRoute
   '/_authenticated/skills/': typeof AuthenticatedSkillsIndexRoute
   '/api/chat/': typeof ApiChatIndexRoute
+  '/_authenticated/admin/budgets/allocation': typeof AuthenticatedAdminBudgetsAllocationRoute
+  '/_authenticated/admin/budgets/audit': typeof AuthenticatedAdminBudgetsAuditRoute
+  '/_authenticated/admin/budgets/managers': typeof AuthenticatedAdminBudgetsManagersRoute
+  '/_authenticated/admin/budgets/mine': typeof AuthenticatedAdminBudgetsMineRoute
+  '/_authenticated/admin/budgets/notifications': typeof AuthenticatedAdminBudgetsNotificationsRoute
+  '/_authenticated/admin/budgets/requests': typeof AuthenticatedAdminBudgetsRequestsRoute
+  '/_authenticated/admin/budgets/usage': typeof AuthenticatedAdminBudgetsUsageRoute
+  '/_authenticated/admin/knowledge-base/how-to-use': typeof AuthenticatedAdminKnowledgeBaseHowToUseRoute
+  '/_authenticated/admin/budgets/': typeof AuthenticatedAdminBudgetsIndexRoute
+  '/_authenticated/admin/knowledge-base/': typeof AuthenticatedAdminKnowledgeBaseIndexRoute
   '/_authenticated/agents/$agentId/': typeof AuthenticatedAgentsAgentIdIndexRoute
   '/_authenticated/connectors/$connectorId/': typeof AuthenticatedConnectorsConnectorIdIndexRoute
   '/_authenticated/files/$fileId/': typeof AuthenticatedFilesFileIdIndexRoute
@@ -233,7 +350,9 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/admin'
     | '/sessions'
+    | '/admin/budgets'
     | '/knowledge-base/how-to-use'
     | '/sessions/all'
     | '/sessions/new'
@@ -245,6 +364,16 @@ export interface FileRouteTypes {
     | '/sessions/'
     | '/skills/'
     | '/api/chat/'
+    | '/admin/budgets/allocation'
+    | '/admin/budgets/audit'
+    | '/admin/budgets/managers'
+    | '/admin/budgets/mine'
+    | '/admin/budgets/notifications'
+    | '/admin/budgets/requests'
+    | '/admin/budgets/usage'
+    | '/admin/knowledge-base/how-to-use'
+    | '/admin/budgets/'
+    | '/admin/knowledge-base/'
     | '/agents/$agentId/'
     | '/connectors/$connectorId/'
     | '/files/$fileId/'
@@ -267,6 +396,16 @@ export interface FileRouteTypes {
     | '/sessions'
     | '/skills'
     | '/api/chat'
+    | '/admin/budgets/allocation'
+    | '/admin/budgets/audit'
+    | '/admin/budgets/managers'
+    | '/admin/budgets/mine'
+    | '/admin/budgets/notifications'
+    | '/admin/budgets/requests'
+    | '/admin/budgets/usage'
+    | '/admin/knowledge-base/how-to-use'
+    | '/admin/budgets'
+    | '/admin/knowledge-base'
     | '/agents/$agentId'
     | '/connectors/$connectorId'
     | '/files/$fileId'
@@ -278,7 +417,9 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_authenticated'
+    | '/_authenticated/admin'
     | '/_authenticated/sessions'
+    | '/_authenticated/admin/budgets'
     | '/_authenticated/knowledge-base/how-to-use'
     | '/_authenticated/sessions/all'
     | '/_authenticated/sessions/new'
@@ -291,6 +432,16 @@ export interface FileRouteTypes {
     | '/_authenticated/sessions/'
     | '/_authenticated/skills/'
     | '/api/chat/'
+    | '/_authenticated/admin/budgets/allocation'
+    | '/_authenticated/admin/budgets/audit'
+    | '/_authenticated/admin/budgets/managers'
+    | '/_authenticated/admin/budgets/mine'
+    | '/_authenticated/admin/budgets/notifications'
+    | '/_authenticated/admin/budgets/requests'
+    | '/_authenticated/admin/budgets/usage'
+    | '/_authenticated/admin/knowledge-base/how-to-use'
+    | '/_authenticated/admin/budgets/'
+    | '/_authenticated/admin/knowledge-base/'
     | '/_authenticated/agents/$agentId/'
     | '/_authenticated/connectors/$connectorId/'
     | '/_authenticated/files/$fileId/'
@@ -317,6 +468,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/admin': {
+      id: '/_authenticated/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AuthenticatedAdminRouteRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/sessions': {
       id: '/_authenticated/sessions'
       path: '/sessions'
@@ -333,10 +491,17 @@ declare module '@tanstack/react-router' {
     }
     '/_authenticated/admin/': {
       id: '/_authenticated/admin/'
-      path: '/admin'
+      path: '/'
       fullPath: '/admin/'
       preLoaderRoute: typeof AuthenticatedAdminIndexRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
+    '/_authenticated/admin/budgets': {
+      id: '/_authenticated/admin/budgets'
+      path: '/budgets'
+      fullPath: '/admin/budgets'
+      preLoaderRoute: typeof AuthenticatedAdminBudgetsRouteRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
     }
     '/_authenticated/agents/': {
       id: '/_authenticated/agents/'
@@ -408,6 +573,76 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiChatIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/admin/budgets/': {
+      id: '/_authenticated/admin/budgets/'
+      path: '/'
+      fullPath: '/admin/budgets/'
+      preLoaderRoute: typeof AuthenticatedAdminBudgetsIndexRouteImport
+      parentRoute: typeof AuthenticatedAdminBudgetsRouteRoute
+    }
+    '/_authenticated/admin/budgets/allocation': {
+      id: '/_authenticated/admin/budgets/allocation'
+      path: '/allocation'
+      fullPath: '/admin/budgets/allocation'
+      preLoaderRoute: typeof AuthenticatedAdminBudgetsAllocationRouteImport
+      parentRoute: typeof AuthenticatedAdminBudgetsRouteRoute
+    }
+    '/_authenticated/admin/budgets/audit': {
+      id: '/_authenticated/admin/budgets/audit'
+      path: '/audit'
+      fullPath: '/admin/budgets/audit'
+      preLoaderRoute: typeof AuthenticatedAdminBudgetsAuditRouteImport
+      parentRoute: typeof AuthenticatedAdminBudgetsRouteRoute
+    }
+    '/_authenticated/admin/budgets/managers': {
+      id: '/_authenticated/admin/budgets/managers'
+      path: '/managers'
+      fullPath: '/admin/budgets/managers'
+      preLoaderRoute: typeof AuthenticatedAdminBudgetsManagersRouteImport
+      parentRoute: typeof AuthenticatedAdminBudgetsRouteRoute
+    }
+    '/_authenticated/admin/budgets/mine': {
+      id: '/_authenticated/admin/budgets/mine'
+      path: '/mine'
+      fullPath: '/admin/budgets/mine'
+      preLoaderRoute: typeof AuthenticatedAdminBudgetsMineRouteImport
+      parentRoute: typeof AuthenticatedAdminBudgetsRouteRoute
+    }
+    '/_authenticated/admin/budgets/notifications': {
+      id: '/_authenticated/admin/budgets/notifications'
+      path: '/notifications'
+      fullPath: '/admin/budgets/notifications'
+      preLoaderRoute: typeof AuthenticatedAdminBudgetsNotificationsRouteImport
+      parentRoute: typeof AuthenticatedAdminBudgetsRouteRoute
+    }
+    '/_authenticated/admin/budgets/requests': {
+      id: '/_authenticated/admin/budgets/requests'
+      path: '/requests'
+      fullPath: '/admin/budgets/requests'
+      preLoaderRoute: typeof AuthenticatedAdminBudgetsRequestsRouteImport
+      parentRoute: typeof AuthenticatedAdminBudgetsRouteRoute
+    }
+    '/_authenticated/admin/budgets/usage': {
+      id: '/_authenticated/admin/budgets/usage'
+      path: '/usage'
+      fullPath: '/admin/budgets/usage'
+      preLoaderRoute: typeof AuthenticatedAdminBudgetsUsageRouteImport
+      parentRoute: typeof AuthenticatedAdminBudgetsRouteRoute
+    }
+    '/_authenticated/admin/knowledge-base/': {
+      id: '/_authenticated/admin/knowledge-base/'
+      path: '/knowledge-base'
+      fullPath: '/admin/knowledge-base/'
+      preLoaderRoute: typeof AuthenticatedAdminKnowledgeBaseIndexRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
+    '/_authenticated/admin/knowledge-base/how-to-use': {
+      id: '/_authenticated/admin/knowledge-base/how-to-use'
+      path: '/knowledge-base/how-to-use'
+      fullPath: '/admin/knowledge-base/how-to-use'
+      preLoaderRoute: typeof AuthenticatedAdminKnowledgeBaseHowToUseRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
     '/_authenticated/agents/$agentId/': {
       id: '/_authenticated/agents/$agentId/'
       path: '/agents/$agentId'
@@ -467,6 +702,61 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AuthenticatedAdminBudgetsRouteRouteChildren {
+  AuthenticatedAdminBudgetsAllocationRoute: typeof AuthenticatedAdminBudgetsAllocationRoute
+  AuthenticatedAdminBudgetsAuditRoute: typeof AuthenticatedAdminBudgetsAuditRoute
+  AuthenticatedAdminBudgetsManagersRoute: typeof AuthenticatedAdminBudgetsManagersRoute
+  AuthenticatedAdminBudgetsMineRoute: typeof AuthenticatedAdminBudgetsMineRoute
+  AuthenticatedAdminBudgetsNotificationsRoute: typeof AuthenticatedAdminBudgetsNotificationsRoute
+  AuthenticatedAdminBudgetsRequestsRoute: typeof AuthenticatedAdminBudgetsRequestsRoute
+  AuthenticatedAdminBudgetsUsageRoute: typeof AuthenticatedAdminBudgetsUsageRoute
+  AuthenticatedAdminBudgetsIndexRoute: typeof AuthenticatedAdminBudgetsIndexRoute
+}
+
+const AuthenticatedAdminBudgetsRouteRouteChildren: AuthenticatedAdminBudgetsRouteRouteChildren =
+  {
+    AuthenticatedAdminBudgetsAllocationRoute:
+      AuthenticatedAdminBudgetsAllocationRoute,
+    AuthenticatedAdminBudgetsAuditRoute: AuthenticatedAdminBudgetsAuditRoute,
+    AuthenticatedAdminBudgetsManagersRoute:
+      AuthenticatedAdminBudgetsManagersRoute,
+    AuthenticatedAdminBudgetsMineRoute: AuthenticatedAdminBudgetsMineRoute,
+    AuthenticatedAdminBudgetsNotificationsRoute:
+      AuthenticatedAdminBudgetsNotificationsRoute,
+    AuthenticatedAdminBudgetsRequestsRoute:
+      AuthenticatedAdminBudgetsRequestsRoute,
+    AuthenticatedAdminBudgetsUsageRoute: AuthenticatedAdminBudgetsUsageRoute,
+    AuthenticatedAdminBudgetsIndexRoute: AuthenticatedAdminBudgetsIndexRoute,
+  }
+
+const AuthenticatedAdminBudgetsRouteRouteWithChildren =
+  AuthenticatedAdminBudgetsRouteRoute._addFileChildren(
+    AuthenticatedAdminBudgetsRouteRouteChildren,
+  )
+
+interface AuthenticatedAdminRouteRouteChildren {
+  AuthenticatedAdminBudgetsRouteRoute: typeof AuthenticatedAdminBudgetsRouteRouteWithChildren
+  AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
+  AuthenticatedAdminKnowledgeBaseHowToUseRoute: typeof AuthenticatedAdminKnowledgeBaseHowToUseRoute
+  AuthenticatedAdminKnowledgeBaseIndexRoute: typeof AuthenticatedAdminKnowledgeBaseIndexRoute
+}
+
+const AuthenticatedAdminRouteRouteChildren: AuthenticatedAdminRouteRouteChildren =
+  {
+    AuthenticatedAdminBudgetsRouteRoute:
+      AuthenticatedAdminBudgetsRouteRouteWithChildren,
+    AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,
+    AuthenticatedAdminKnowledgeBaseHowToUseRoute:
+      AuthenticatedAdminKnowledgeBaseHowToUseRoute,
+    AuthenticatedAdminKnowledgeBaseIndexRoute:
+      AuthenticatedAdminKnowledgeBaseIndexRoute,
+  }
+
+const AuthenticatedAdminRouteRouteWithChildren =
+  AuthenticatedAdminRouteRoute._addFileChildren(
+    AuthenticatedAdminRouteRouteChildren,
+  )
+
 interface AuthenticatedSessionsRouteRouteChildren {
   AuthenticatedSessionsAllRoute: typeof AuthenticatedSessionsAllRoute
   AuthenticatedSessionsNewRoute: typeof AuthenticatedSessionsNewRoute
@@ -489,10 +779,10 @@ const AuthenticatedSessionsRouteRouteWithChildren =
   )
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedAdminRouteRoute: typeof AuthenticatedAdminRouteRouteWithChildren
   AuthenticatedSessionsRouteRoute: typeof AuthenticatedSessionsRouteRouteWithChildren
   AuthenticatedKnowledgeBaseHowToUseRoute: typeof AuthenticatedKnowledgeBaseHowToUseRoute
   AuthenticatedhomeIndexRoute: typeof AuthenticatedhomeIndexRoute
-  AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
   AuthenticatedAgentsIndexRoute: typeof AuthenticatedAgentsIndexRoute
   AuthenticatedConnectorsIndexRoute: typeof AuthenticatedConnectorsIndexRoute
   AuthenticatedKnowledgeBaseIndexRoute: typeof AuthenticatedKnowledgeBaseIndexRoute
@@ -506,11 +796,11 @@ interface AuthenticatedRouteRouteChildren {
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedAdminRouteRoute: AuthenticatedAdminRouteRouteWithChildren,
   AuthenticatedSessionsRouteRoute: AuthenticatedSessionsRouteRouteWithChildren,
   AuthenticatedKnowledgeBaseHowToUseRoute:
     AuthenticatedKnowledgeBaseHowToUseRoute,
   AuthenticatedhomeIndexRoute: AuthenticatedhomeIndexRoute,
-  AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,
   AuthenticatedAgentsIndexRoute: AuthenticatedAgentsIndexRoute,
   AuthenticatedConnectorsIndexRoute: AuthenticatedConnectorsIndexRoute,
   AuthenticatedKnowledgeBaseIndexRoute: AuthenticatedKnowledgeBaseIndexRoute,

@@ -14,6 +14,9 @@ const buttonVariants = cva(
 				brand: "bg-brand text-brand-foreground hover:bg-brand-hover",
 				destructive:
 					"bg-destructive-soft text-destructive-foreground hover:bg-destructive/30 focus-visible:ring-destructive/60",
+				/** The positive twin of destructive: approve, accept, grant. */
+				success:
+					"bg-success-soft text-success-foreground hover:bg-success/25 focus-visible:ring-success/60",
 				/** Glass pill — OpenBot's secondary button. */
 				outline:
 					"border-glass-border bg-glass text-foreground shadow-glass backdrop-blur-md hover:bg-glass-hover",

@@ -46,6 +46,8 @@
   --brand-text: #0064c8;
   --brand-soft: #007cf71f;
   --success: #1fa85a;
+  /* Text on success-soft: darker than success, like destructive-foreground, to read at small sizes. */
+  --success-foreground: #137a3f;
   --success-soft: #1fa85a1f;
   --warning: #f08a00;
   --warning-soft: #f08a001f;
@@ -109,6 +111,7 @@
   --brand-text: #42a0ff;
   --brand-soft: #007cf729;
   --success: #31cf76;
+  --success-foreground: #4fe08f;
   --success-soft: #31cf761f;
   --warning: #ff9412;
   --warning-soft: #ff94121f;
@@ -138,6 +141,8 @@
 
 @theme inline {
   --font-sans: 'Inter', 'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  /* Page titles only: a serif sets the title apart from the dense UI type below it. */
+  --font-display: 'Iowan Old Style', 'Palatino Linotype', Georgia, 'Times New Roman', serif;
   --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, monospace;
 
   /* OpenBot type scale: 12 / 13 / 14 / 16 / 18 / 24 */
@@ -195,6 +200,7 @@
   --color-brand-text: var(--brand-text);
   --color-brand-soft: var(--brand-soft);
   --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
   --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);

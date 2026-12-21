@@ -16,9 +16,17 @@ export function useMainMode(): "workspace" | "page" {
 
 /**
  * Focus mode is on screen: a group is maximized and the workspace is showing. Pages
- * (Home, Admin) keep the side panel, since focus mode is about the workspace.
+ * (Home, Customize) keep the side panel, since focus mode is about the workspace.
  */
 export function useIsFocusMode(): boolean {
 	const isMaximized = useWorkspace((ws) => ws.maximizedGroupId !== null);
 	return useMainMode() === "workspace" && isMaximized;
+}
+
+/** The route is a full-width page that keeps only the activity bar (Admin). */
+export function useIsPanelHiddenByPage(): boolean {
+	return useMatches({
+		select: (matches) =>
+			matches.some((m) => m.staticData.sidePanel === "hidden"),
+	});
 }

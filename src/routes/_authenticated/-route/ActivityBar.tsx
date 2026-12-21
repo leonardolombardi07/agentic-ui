@@ -10,13 +10,11 @@ import { cn } from "cn";
 import {
 	BotIcon,
 	HouseIcon,
-	LibraryBigIcon,
 	type LucideIcon,
 	MessagesSquareIcon,
 	PuzzleIcon,
 	SearchIcon,
 	SettingsIcon,
-	ShieldIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
@@ -26,9 +24,16 @@ import {
 } from "@/components/ui/tooltip";
 import { sessionsListQueryOptions } from "@/lib/api/sessions/queries";
 import { workspace } from "../-shared/workspace/store";
+import { AdminGroup } from "./admin-group";
+import { NotificationsBell } from "./notifications-bell";
 import { SearchDialog } from "./SearchDialog";
-import { type SidebarView, sidebar, useSidebar } from "./sidebar-store";
-import { useIsFocusMode } from "./use-main-mode";
+import {
+	type SidebarView,
+	sidebar,
+	useIsRevealedOnPage,
+	useSidebar,
+} from "./sidebar-store";
+import { useIsFocusMode, useIsPanelHiddenByPage } from "./use-main-mode";
 
 const itemClassName =
 	"relative flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-120 outline-none hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring [&_svg]:size-5";
@@ -73,20 +78,13 @@ export function ActivityBar() {
 			<ViewItem view="sessions" label="Sessions" icon={MessagesSquareIcon} />
 			<ViewItem view="agents" label="Agents" icon={BotIcon} />
 			<CustomizeItem />
-			<LinkItem
-				to="/knowledge-base"
-				label="Knowledge Base"
-				icon={LibraryBigIcon}
-				testId="activity-knowledge-base"
-			/>
 			<div className="my-1 h-px w-8 bg-sidebar-border" />
-			<LinkItem
-				to="/admin"
-				label="Admin"
-				icon={ShieldIcon}
-				testId="activity-admin"
-			/>
+			<AdminGroup itemClassName={itemClassName} />
 			<div className="flex-1" />
+			<NotificationsBell
+				itemClassName={itemClassName}
+				activeClassName={activeClassName}
+			/>
 			<ModalItem modal="settings" label="Settings" icon={SettingsIcon} />
 		</nav>
 	);
@@ -103,7 +101,12 @@ function ViewItem({
 	icon: LucideIcon;
 }) {
 	const isFocusMode = useIsFocusMode();
-	const isActive = useSidebar((s) => s.open && s.view === view) && !isFocusMode;
+	const isHiddenByPage = useIsPanelHiddenByPage();
+	const isRevealedOnPage = useIsRevealedOnPage();
+	const isShownView = useSidebar((s) => s.view === view);
+	const isOpen = useSidebar((s) => s.open);
+	const isActive =
+		isShownView && (isHiddenByPage ? isRevealedOnPage : isOpen && !isFocusMode);
 	return (
 		<Tooltip>
 			<TooltipTrigger
@@ -115,6 +118,12 @@ function ViewItem({
 						className={cn(itemClassName, isActive && activeClassName)}
 						onClick={() => {
 							// Asking for the side panel means wanting it on screen: leave focus mode.
+							// A full-width page: show it over there for now, without changing the saved state.
+							if (isHiddenByPage) {
+								if (isActive) sidebar.unrevealOnPage();
+								else sidebar.revealOnPage(view);
+								return;
+							}
 							if (isFocusMode) {
 								const { maximizedGroupId } = workspace.getState();
 								if (maximizedGroupId)
