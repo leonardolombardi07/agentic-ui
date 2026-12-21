@@ -2,6 +2,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
+	CalendarCogIcon,
 	CircleCheckIcon,
 	CircleXIcon,
 	type LucideIcon,
@@ -34,6 +35,12 @@ import { seo } from "@/lib/seo";
 import { formatDateTime, formatMoney } from "./-shared/format";
 import { HelpTip } from "./-shared/help-tip";
 import { PersonAvatar } from "./-shared/meta";
+import {
+	isInPeriod,
+	PeriodFilter,
+	PeriodSearchSchema,
+	periodOf,
+} from "./-shared/period-filter";
 import { PROVIDERS } from "./-shared/providers";
 
 /** Kinds of decision, as people look for them; each covers one or more actions. */
@@ -44,7 +51,7 @@ const KINDS = {
 	},
 	budgets: {
 		label: "Budgets and limits",
-		actions: ["budget-set", "budget-split", "limits-set"],
+		actions: ["budget-set", "budget-split", "limits-set", "cycle-set"],
 	},
 	rules: { label: "Rules", actions: ["rules-set"] },
 	managers: {
@@ -56,11 +63,13 @@ const KINDS = {
 type Kind = keyof typeof KINDS;
 const KIND_ORDER: Kind[] = ["requests", "budgets", "rules", "managers"];
 
-const AuditSearchSchema = z.object({
-	kind: z.enum(["requests", "budgets", "rules", "managers"]).optional(),
-	/** Matches who decided, who or what it was about, and the note. */
-	q: z.string().optional(),
-});
+const AuditSearchSchema = z
+	.object({
+		kind: z.enum(["requests", "budgets", "rules", "managers"]).optional(),
+		/** Matches who decided, who or what it was about, and the note. */
+		q: z.string().optional(),
+	})
+	.extend(PeriodSearchSchema.shape);
 
 export const Route = createFileRoute("/_authenticated/admin/budgets/audit")({
 	validateSearch: AuditSearchSchema,
@@ -105,6 +114,11 @@ const ACTIONS: Record<
 	"limits-set": {
 		label: "Limit",
 		icon: WalletIcon,
+		className: "bg-control text-foreground",
+	},
+	"cycle-set": {
+		label: "Cycle",
+		icon: CalendarCogIcon,
 		className: "bg-control text-foreground",
 	},
 	"rules-set": {
@@ -155,6 +169,7 @@ function Audit() {
 	const { data: entries } = useSuspenseQuery(auditLogQueryOptions());
 	const provider = Route.useSearch({ select: (s) => s.provider });
 
+	const period = periodOf(search);
 	const kindActions: AuditAction[] | undefined = search.kind
 		? KINDS[search.kind].actions
 		: undefined;
@@ -163,9 +178,10 @@ function Audit() {
 			// Shared changes (managers) belong to every provider.
 			(!provider || entry.provider === null || entry.provider === provider) &&
 			(!kindActions || kindActions.includes(entry.action)) &&
+			isInPeriod(entry.at, period) &&
 			matches(entry, search.q ?? ""),
 	);
-	const isFiltered = Boolean(search.kind || search.q);
+	const isFiltered = Boolean(search.kind || search.q || period);
 
 	function update(next: Partial<z.infer<typeof AuditSearchSchema>>) {
 		void navigate({ search: (prev) => ({ ...prev, ...next }), replace: true });
@@ -230,11 +246,32 @@ function Audit() {
 						))}
 					</SelectContent>
 				</Select>
+				<PeriodFilter
+					value={period}
+					presets={[
+						"7d",
+						"30d",
+						"this-month",
+						"last-month",
+						"this-quarter",
+						"this-year",
+					]}
+					today={session.today}
+					onChange={(next) => update({ from: next?.start, to: next?.end })}
+					testId="audit-period"
+				/>
 				{isFiltered ? (
 					<Button
 						variant="ghost"
 						size="sm"
-						onClick={() => update({ kind: undefined, q: undefined })}
+						onClick={() =>
+							update({
+								kind: undefined,
+								q: undefined,
+								from: undefined,
+								to: undefined,
+							})
+						}
 					>
 						Clear
 					</Button>

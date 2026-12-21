@@ -16,7 +16,7 @@ import { snackbar } from "@/components/ui/snackbar";
 import { Textarea } from "@/components/ui/textarea";
 import { decideRequestMutationOptions } from "@/lib/api/budgets/queries";
 import type { BudgetRequest, ImpactStep } from "@/lib/api/types/budgets";
-import { formatMoney } from "../-shared/format";
+import { formatMoney, perCycle } from "../-shared/format";
 
 /**
  * The impact steps for granting `amount` instead of the full ask. The API gives each
@@ -48,7 +48,11 @@ export function ImpactChain({
 		request.subject.type === "person"
 			? `${request.subject.person.name.split(" ")[0]}'s limit in ${request.unitName}`
 			: `${request.unitName}'s budget`;
-	const period = request.kind === "raise" ? "a month" : "this month";
+	// "until Dec 31" for a top-up, "a quarter, from Dec 18 on" for a raise.
+	const period =
+		request.kind === "raise"
+			? `${perCycle(request.cycle.cadence)}, ${request.appliesTo.label.toLowerCase()}`
+			: request.appliesTo.label.replace(/^./, (c) => c.toLowerCase());
 
 	return (
 		<ol className="flex flex-col" data-testid="request-impact">

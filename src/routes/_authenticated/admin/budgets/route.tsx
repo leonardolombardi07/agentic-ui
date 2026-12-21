@@ -106,8 +106,9 @@ function Title({ session }: { session: BudgetSession }) {
 			<HelpTip label="About AI budgets" className="mt-1.5">
 				<p>Who spends what on AI, who decides, and requests for more.</p>
 				<p className="mt-1">
-					{session.monthLabel}, day {session.dayOfMonth} of{" "}
-					{session.daysInMonth}. As {ROLE_LABELS[session.role].toLowerCase()}
+					Each budget has its own cycle (weekly, monthly, quarterly, yearly or
+					one-time), shown next to it. As{" "}
+					{ROLE_LABELS[session.role].toLowerCase()}
 					{session.role === "admin"
 						? ", you see everything."
 						: ", you see what you manage."}

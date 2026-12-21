@@ -9,8 +9,9 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { setMemberLimitsMutationOptions } from "@/lib/api/budgets/queries";
-import type { BudgetSession, UnitDetail } from "@/lib/api/types/budgets";
-import { forecastOf, formatMoney } from "../-shared/format";
+import type { UnitDetail } from "@/lib/api/types/budgets";
+import { thisCycle } from "../-shared/cycle";
+import { forecastOf, formatMoney, perCycle } from "../-shared/format";
 import { HealthBadge, Panel, PersonAvatar, UsageMeter } from "../-shared/meta";
 import { useProvider } from "../-shared/providers";
 import { type DraftBase, DraftSummary, formatDelta, useDraft } from "./draft";
@@ -22,13 +23,7 @@ import { RowHint } from "./split-panel";
  * The personal limits inside a team or group, edited like the split above: drag between
  * neighbours or type, then apply. People are told when their limit changes.
  */
-export function PeoplePanel({
-	detail,
-	session,
-}: {
-	detail: UnitDetail;
-	session: BudgetSession;
-}) {
+export function PeoplePanel({ detail }: { detail: UnitDetail }) {
 	const { unit, allocations } = detail;
 	const canEdit = unit.permissions.canSetMemberLimits;
 	const provider = useProvider();
@@ -38,7 +33,7 @@ export function PeoplePanel({
 		id: alloc.person.id,
 		label: alloc.person.name.split(" ")[0] ?? alloc.person.name,
 		value: alloc.limit + alloc.topUp,
-		// A top-up was granted for this month: it can't be taken back by lowering the limit.
+		// A top-up was granted for this cycle: it can't be taken back by lowering the limit.
 		min: alloc.topUp,
 	}));
 	const draft = useDraft(bases);
@@ -84,8 +79,8 @@ export function PeoplePanel({
 			title="People"
 			description={
 				canEdit
-					? `Personal monthly limits inside ${unit.name}. Together they can't exceed its budget.`
-					: `Personal monthly limits inside ${unit.name}. Its budget managers change them.`
+					? `Personal limits inside ${unit.name}, ${perCycle(unit.cycle.cadence)} like its budget. Together they can't exceed it.`
+					: `Personal limits inside ${unit.name}, ${perCycle(unit.cycle.cadence)} like its budget. Its budget managers change them.`
 			}
 			action={
 				canEdit && bases.length > 1 ? (
@@ -149,10 +144,10 @@ export function PeoplePanel({
 							<tr className="text-left text-xs text-muted-foreground">
 								<th className="py-2 font-medium">Person</th>
 								<th className="hidden w-1/4 py-2 font-medium @3xl:table-cell">
-									Spent this month
+									Spent {thisCycle(unit.cycle.cadence)}
 								</th>
 								<th className="w-36 py-2 text-right font-medium">
-									Monthly limit
+									Limit {perCycle(unit.cycle.cadence)}
 								</th>
 								<th className="w-24 py-2 text-right font-medium">Change</th>
 							</tr>
@@ -191,8 +186,8 @@ export function PeoplePanel({
 											<RowHint
 												value={value}
 												min={base.min}
-												forecast={forecastOf(alloc.spent, session)}
-												minReason="their top-up this month stays"
+												forecast={forecastOf(alloc.spent, alloc.cycle)}
+												minReason="their top-up this cycle stays"
 											/>
 										</td>
 										<td className="hidden py-2.5 pr-3 @3xl:table-cell">
@@ -200,7 +195,7 @@ export function PeoplePanel({
 												<UsageMeter
 													spent={alloc.spent}
 													limit={value}
-													month={session}
+													cycle={alloc.cycle}
 													size="sm"
 												/>
 												<span className="flex items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
@@ -208,7 +203,7 @@ export function PeoplePanel({
 													<HealthBadge
 														spent={alloc.spent}
 														limit={value}
-														month={session}
+														cycle={alloc.cycle}
 													/>
 												</span>
 											</div>
@@ -225,7 +220,7 @@ export function PeoplePanel({
 															},
 														])
 													}
-													aria-label={`${alloc.person.name}'s monthly limit`}
+													aria-label={`${alloc.person.name}'s limit ${perCycle(unit.cycle.cadence)}`}
 													data-testid="allocation-person-input"
 												/>
 											) : (

@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { SplitIcon } from "lucide-react";
 import { z } from "zod";
 import { buttonVariants } from "@/components/ui/button";
+import { formatShortDate } from "@/lib/api/budgets/cycles";
 import {
 	budgetSessionQueryOptions,
 	budgetUnitsQueryOptions,
@@ -20,7 +21,8 @@ import { SplitPanel } from "./-allocation/split-panel";
 import { UnitHeader } from "./-allocation/unit-header";
 import { UnitTree } from "./-allocation/unit-tree";
 import { BarList, HistoryChart, SpendChart } from "./-shared/charts";
-import { forecastOf } from "./-shared/format";
+import { pastCycles, thisCycle } from "./-shared/cycle";
+import { cycleNoun, forecastOf } from "./-shared/format";
 import { Panel } from "./-shared/meta";
 import { DEFAULT_PROVIDER, useProvider } from "./-shared/providers";
 
@@ -89,7 +91,7 @@ function Allocation() {
 
 	return (
 		<div className="flex h-full min-h-0" data-testid="allocation">
-			<UnitTree units={units} activeUnitId={unitId} month={session} />
+			<UnitTree units={units} activeUnitId={unitId} />
 			<div className="@container relative min-w-0 flex-1 overflow-y-auto">
 				{/* Keyed: drafts belong to one unit and provider, and must not follow the user. */}
 				<UnitView
@@ -134,48 +136,44 @@ function UnitBody({
 	const { unit } = detail;
 	const limit = unit.budget + unit.topUp;
 	const hasPeople = unit.kind === "team" || unit.kind === "group";
-	const month = detail.daily[0]?.date.slice(0, 7) ?? "2026-12";
+	const { cycle } = unit;
 
 	return (
 		<div className="mx-auto flex max-w-6xl flex-col gap-5 p-6">
 			<UnitHeader detail={detail} session={session} />
 
 			<Panel
-				title="Spend this month"
-				description="Accumulated spend against the budget. The dashed line is where this pace ends the month."
+				title={`Spend ${thisCycle(cycle.cadence)}`}
+				description={`Accumulated spend against the budget from ${formatShortDate(cycle.start)}. The dashed line is where this pace ends ${cycleNoun(cycle.cadence)}.`}
 				testId="allocation-spend-chart"
 			>
-				<SpendChart
-					daily={detail.daily}
-					budget={limit}
-					daysInMonth={session.daysInMonth}
-				/>
+				<SpendChart daily={detail.daily} budget={limit} cycle={cycle} />
 			</Panel>
 
-			{detail.children.length > 0 ? (
-				<SplitPanel detail={detail} session={session} />
-			) : null}
-			{hasPeople ? <PeoplePanel detail={detail} session={session} /> : null}
+			{detail.children.length > 0 ? <SplitPanel detail={detail} /> : null}
+			{hasPeople ? <PeoplePanel detail={detail} /> : null}
 
 			<div className="grid grid-cols-1 gap-5 @4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-				<Panel
-					title="Last six months"
-					description="Spent per month; the dashed cap is that month's budget. This month shows its forecast lighter."
-					testId="allocation-history"
-				>
-					<HistoryChart
-						history={detail.history}
-						current={{
-							month,
-							spent: unit.spent,
-							forecast: forecastOf(unit.spent, session),
-							budget: limit,
-						}}
-					/>
-				</Panel>
+				{detail.history.length > 0 ? (
+					<Panel
+						title={pastCycles(cycle.cadence, detail.history.length + 1)}
+						description={`Spent per cycle; the dashed cap is that cycle's budget. ${cycle.label} shows its forecast lighter.`}
+						testId="allocation-history"
+					>
+						<HistoryChart
+							history={detail.history}
+							current={{
+								label: cycle.label,
+								spent: unit.spent,
+								forecast: forecastOf(unit.spent, cycle),
+								budget: limit,
+							}}
+						/>
+					</Panel>
+				) : null}
 				<Panel
 					title="Spend by model"
-					description="This month, so far."
+					description={`${cycle.label}, so far.`}
 					testId="allocation-by-model"
 				>
 					<BarList

@@ -4,11 +4,21 @@ import { CircleAlertIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 import { z } from "zod";
 import { ResizeHandle } from "@/components/ui/resize-handle";
-import type { BudgetSession, BudgetUnit } from "@/lib/api/types/budgets";
+import type { BudgetCadence, BudgetUnit } from "@/lib/api/types/budgets";
 import { resizeDrag } from "@/lib/resize-drag";
 import { createPersistedStore } from "@/lib/store";
 import { formatMoney, healthOf } from "../-shared/format";
 import { UNIT_KIND_ICONS, UsageMeter } from "../-shared/meta";
+
+/** After an amount, so a yearly $72,000 doesn't read like a monthly one. */
+const CADENCE_SUFFIX: Record<BudgetCadence, string> = {
+	weekly: "/wk",
+	// The usual cycle goes unsaid, so the others stand out.
+	monthly: "",
+	quarterly: "/qtr",
+	yearly: "/yr",
+	"one-time": " total",
+};
 
 const MIN_WIDTH = 200;
 const MAX_WIDTH = 420;
@@ -27,8 +37,6 @@ function setWidth(width: number) {
 	}));
 }
 
-type Month = Pick<BudgetSession, "dayOfMonth" | "daysInMonth">;
-
 /**
  * The units the user manages, as the organization's tree: the organization, departments
  * with their teams, then groups. Each row shows how far into its budget the unit is, so
@@ -37,12 +45,10 @@ type Month = Pick<BudgetSession, "dayOfMonth" | "daysInMonth">;
 export function UnitTree({
 	units,
 	activeUnitId,
-	month,
 }: {
 	/** Only the units the user manages: the tree never hints at the others. */
 	units: BudgetUnit[];
 	activeUnitId: string;
-	month: Month;
 }) {
 	const width = treeStore.useStore((state) => state.width);
 	const widthAtDragStart = useRef(width);
@@ -64,7 +70,6 @@ export function UnitTree({
 				unit={unit}
 				depth={depth}
 				isActive={unit.id === activeUnitId}
-				month={month}
 			/>
 		);
 	}
@@ -145,16 +150,14 @@ function UnitItem({
 	unit,
 	depth,
 	isActive,
-	month,
 }: {
 	unit: BudgetUnit;
 	depth: number;
 	isActive: boolean;
-	month: Month;
 }) {
 	const Icon = UNIT_KIND_ICONS[unit.kind];
 	const limit = unit.budget + unit.topUp;
-	const health = healthOf(unit.spent, limit, month);
+	const health = healthOf(unit.spent, limit, unit.cycle);
 	return (
 		<li>
 			<Link
@@ -187,12 +190,13 @@ function UnitItem({
 					) : null}
 					<span className="shrink-0 text-[11px] font-normal text-text-dim tabular-nums">
 						{formatMoney(limit)}
+						{CADENCE_SUFFIX[unit.cycle.cadence]}
 					</span>
 				</span>
 				<UsageMeter
 					spent={unit.spent}
 					limit={limit}
-					month={month}
+					cycle={unit.cycle}
 					size="sm"
 					className="ml-6 w-auto"
 				/>

@@ -7,6 +7,8 @@ import type {
 	Allocation,
 	AuditAction,
 	AuditEntry,
+	BudgetCadence,
+	BudgetCycle,
 	BudgetPerson,
 	BudgetPolicy,
 	BudgetProvider,
@@ -14,6 +16,7 @@ import type {
 	BudgetRole,
 	BudgetSession,
 	BudgetUnit,
+	CycleSpend,
 	DailySpend,
 	DirectoryEntry,
 	ImpactStep,
@@ -32,6 +35,17 @@ import type {
 	UsageRow,
 } from "@/lib/api/types/budgets";
 import {
+	addDays,
+	cycleContaining,
+	cycleLabel,
+	type DateRange,
+	daysBetween,
+	daysIn,
+	formatShortDate,
+	perMonth,
+	previousCycle,
+} from "./cycles";
+import {
 	ALLOCATIONS,
 	DAY_OF_MONTH,
 	DAYS_IN_MONTH,
@@ -39,20 +53,20 @@ import {
 	LINE_MANAGERS,
 	MANAGERS,
 	MOCK_NOW,
-	MONTH,
 	modelShares,
 	NOTIFICATIONS,
-	PAST_MONTHS,
 	PEOPLE,
 	PERSONA_IDS,
 	PROVIDER_SHARES,
-	pastMonth,
+	pastBudgetShare,
 	REQUESTS,
+	SPEND_FROM,
 	type StoredAllocation,
 	type StoredEvent,
 	type StoredNotification,
 	type StoredRequest,
 	type StoredUnit,
+	TODAY,
 	UNITS,
 } from "./mock-data";
 
@@ -97,15 +111,37 @@ function shareOf(amount: number, share: number): number {
 
 function seedLedger(provider: BudgetProvider): Ledger {
 	const share = PROVIDER_SHARES[provider];
+	const units = UNITS.map((u) => ({
+		...u,
+		budget: shareOf(u.budget, share),
+		fixedPeriod: u.fixedPeriod ? { ...u.fixedPeriod } : null,
+	}));
 	const seeded = ALLOCATIONS.map((a) => ({
 		...a,
 		limit: shareOf(a.limit, share),
 	}));
 	return {
-		units: UNITS.map((u) => ({ ...u, budget: shareOf(u.budget, share) })),
+		units,
 		allocations: seeded,
 		spend: new Map(
-			seeded.map((a) => [`${a.unitId}:${a.userId}`, dailySpend(a, provider)]),
+			seeded.map((a) => {
+				// The cycle comes from where the budget is defined: a team's department.
+				const own = units.find((u) => u.id === a.unitId);
+				const holder =
+					own?.kind === "team" ? units.find((u) => u.id === own.parentId) : own;
+				const cadence = holder?.cadence ?? "monthly";
+				const fixed = holder?.fixedPeriod ?? null;
+				const cycle = cycleContaining(cadence, TODAY, fixed);
+				return [
+					`${a.unitId}:${a.userId}`,
+					dailySpend(
+						a,
+						provider,
+						daysIn(cycle),
+						cadence === "one-time" && fixed ? fixed.start : SPEND_FROM,
+					),
+				];
+			}),
 		),
 	};
 }
@@ -167,6 +203,28 @@ type StoredAuditEntry = {
 };
 
 const configLog: StoredAuditEntry[] = [
+	{
+		id: "audit-cycle-launch",
+		at: "2026-09-24T15:00:00.000Z",
+		actorId: "u-leonardo",
+		action: "cycle-set",
+		provider: null,
+		unitId: "sp-group-launch",
+		aboutUserId: null,
+		subject: "Q4 Launch Taskforce",
+		change: "New one-time budget, Oct 1 - Dec 31, 2026",
+	},
+	{
+		id: "audit-cycle-board",
+		at: "2026-09-30T10:00:00.000Z",
+		actorId: "u-leonardo",
+		action: "cycle-set",
+		provider: null,
+		unitId: "sp-group-board",
+		aboutUserId: null,
+		subject: "Executive Board",
+		change: "monthly -> quarterly",
+	},
 	{
 		id: "audit-seed-1",
 		at: "2026-12-01T09:00:00.000Z",
@@ -231,7 +289,7 @@ const configLog: StoredAuditEntry[] = [
 		unitId: "sp-people-talent",
 		aboutUserId: "u-isabela",
 		subject: "Isabela Rocha's limit in Talent",
-		change: "$300 -> $360 a month",
+		change: "$9,600 -> $10,800 a year",
 	},
 ];
 
@@ -317,7 +375,7 @@ function admins(): BudgetPerson[] {
 	return PEOPLE.filter((p) => p.isAdmin);
 }
 
-/** This month's budget: the monthly one plus top-ups. */
+/** The current cycle's budget: the per-cycle one plus top-ups. */
 function effective(item: { budget: number; topUp: number }): number {
 	return item.budget + item.topUp;
 }
@@ -326,48 +384,165 @@ function limitOf(alloc: StoredAllocation): number {
 	return alloc.limit + alloc.topUp;
 }
 
-function dailyOfAllocation(alloc: StoredAllocation): number[] {
-	return (
-		ledger.spend.get(`${alloc.unitId}:${alloc.userId}`) ??
-		Array.from({ length: DAY_OF_MONTH }, () => 0)
-	);
-}
-
 function sum(values: number[]): number {
 	return values.reduce((total, value) => total + value, 0);
 }
 
-/** Daily spend of a unit: its people's for teams and groups, its children's above. */
-function dailyOfUnit(unit: StoredUnit): number[] {
+/** Rounded to $10, for amounts converted between cycles. */
+function round10(amount: number): number {
+	return Math.round(amount / 10) * 10;
+}
+
+/* ---------- Cycles ---------- */
+
+/** January 1 of this year: how far back usage can be picked. */
+const YEAR_START = cycleContaining("yearly", TODAY, null).start;
+
+/** Where a unit's cycle is set: a team follows its department; everything else its own. */
+function cycleHolder(unit: StoredUnit): StoredUnit {
+	const parent = parentOf(unit);
+	return unit.kind === "team" && parent ? parent : unit;
+}
+
+function cadenceOf(unit: StoredUnit): BudgetCadence {
+	return cycleHolder(unit).cadence;
+}
+
+/** The unit's cycle that contains `date` (today by default). */
+function rangeOf(unit: StoredUnit, date: string = TODAY): DateRange {
+	const holder = cycleHolder(unit);
+	return cycleContaining(holder.cadence, date, holder.fixedPeriod);
+}
+
+/** The part of a range that has spend: from the data's start to today. */
+function soFar(range: DateRange): DateRange | null {
+	const start = range.start < SPEND_FROM ? SPEND_FROM : range.start;
+	const end = range.end > TODAY ? TODAY : range.end;
+	return start > end ? null : { start, end };
+}
+
+function toCycle(unit: StoredUnit): BudgetCycle {
+	const holder = cycleHolder(unit);
+	const range = rangeOf(unit);
+	const gone = soFar(range);
+	return {
+		cadence: holder.cadence,
+		start: range.start,
+		end: range.end,
+		daysGone: gone ? daysIn(gone) : 0,
+		daysTotal: daysIn(range),
+		label: cycleLabel(holder.cadence, range),
+		setBy: holder.id === unit.id ? null : { id: holder.id, name: holder.name },
+	};
+}
+
+/**
+ * Multiplies a unit's amounts into its parent's cycle: what a quarterly group's budget
+ * counts as against a monthly organization. 1 at the top and where cycles match.
+ */
+function toParentOf(unit: StoredUnit): number {
+	const parent = parentOf(unit);
+	if (!parent) return 1;
+	const own = perMonth(cadenceOf(unit), rangeOf(unit));
+	const theirs = perMonth(cadenceOf(parent), rangeOf(parent));
+	// Cycles per month: $72,000 a year (1/12) is $6,000 in a monthly parent (1).
+	return own / theirs;
+}
+
+/** "a month", "a quarter"... or "in total" for a one-time budget. */
+function perCycle(cadence: BudgetCadence): string {
+	return {
+		weekly: "a week",
+		monthly: "a month",
+		quarterly: "a quarter",
+		yearly: "a year",
+		"one-time": "in total",
+	}[cadence];
+}
+
+/* ---------- Spend ---------- */
+
+function seriesOf(alloc: StoredAllocation): number[] {
+	return ledger.spend.get(`${alloc.unitId}:${alloc.userId}`) ?? [];
+}
+
+/** Daily spend of an allocation over a range, one number a day (0 where there is none). */
+function dailyOfAllocation(
+	alloc: StoredAllocation,
+	range: DateRange | null = soFar(rangeOf(unitOf(alloc.unitId))),
+): number[] {
+	if (!range) return [];
+	const series = seriesOf(alloc);
+	const from = daysBetween(SPEND_FROM, range.start);
+	return Array.from(
+		{ length: daysIn(range) },
+		(_, day) => series[from + day] ?? 0,
+	);
+}
+
+/**
+ * Daily spend of a unit over a range: its people's for teams and groups, its children's
+ * above. Children may run on other cycles; by date they still add up.
+ */
+function dailyOfUnit(
+	unit: StoredUnit,
+	range: DateRange | null = soFar(rangeOf(unit)),
+): number[] {
+	if (!range) return [];
 	const parts =
 		unit.kind === "team" || unit.kind === "group"
-			? allocationsOf(unit.id).map(dailyOfAllocation)
-			: childrenOf(unit.id).map(dailyOfUnit);
-	return Array.from({ length: DAY_OF_MONTH }, (_, day) =>
+			? allocationsOf(unit.id).map((alloc) => dailyOfAllocation(alloc, range))
+			: childrenOf(unit.id).map((child) => dailyOfUnit(child, range));
+	return Array.from({ length: daysIn(range) }, (_, day) =>
 		sum(parts.map((part) => part[day] ?? 0)),
 	);
 }
 
+/** Spent in the unit's current cycle so far. */
 function spentOfUnit(unit: StoredUnit): number {
 	return sum(dailyOfUnit(unit));
 }
 
-/** What the unit has given away: its children's budgets, or its people's limits. */
+/**
+ * What the unit has given away: its people's limits, or its children's budgets counted in
+ * its own cycle (a quarterly group is a third of its budget against a monthly parent).
+ */
 function allocatedOf(unit: StoredUnit): number {
 	return unit.kind === "team" || unit.kind === "group"
 		? sum(allocationsOf(unit.id).map(limitOf))
-		: sum(childrenOf(unit.id).map(effective));
+		: round10(
+				sum(childrenOf(unit.id).map((c) => effective(c) * toParentOf(c))),
+			);
 }
 
 function headroomOf(unit: StoredUnit): number {
 	return effective(unit) - allocatedOf(unit);
 }
 
-function toDaily(values: number[]): DailySpend[] {
+function toDaily(values: number[], start: string): DailySpend[] {
 	return values.map((amount, index) => ({
-		date: `${MONTH}-${String(index + 1).padStart(2, "0")}`,
+		date: addDays(start, index),
 		amount: Math.round(amount * 100) / 100,
 	}));
+}
+
+/** The unit's past cycles with spend, oldest first: up to five, none for a one-time budget. */
+function historyOf(unit: StoredUnit): CycleSpend[] {
+	const cadence = cadenceOf(unit);
+	const past: CycleSpend[] = [];
+	let cycle = previousCycle(cadence, rangeOf(unit));
+	while (cycle && past.length < 5 && cycle.start >= SPEND_FROM) {
+		past.unshift({
+			label: cycleLabel(cadence, cycle),
+			start: cycle.start,
+			amount: sum(dailyOfUnit(unit, cycle)),
+			budget: round10(
+				unit.budget * pastBudgetShare(daysBetween(cycle.start, TODAY)),
+			),
+		});
+		cycle = previousCycle(cadence, cycle);
+	}
+	return past;
 }
 
 /** THE permission rule: what a user may do in a unit. All false means they don't see it. */
@@ -414,6 +589,8 @@ function toUnit(unit: StoredUnit, user: BudgetPerson): BudgetUnit {
 		budget: unit.budget,
 		topUp: unit.topUp,
 		spent: spentOfUnit(unit),
+		cycle: toCycle(unit),
+		toParent: toParentOf(unit),
 		allocated: allocatedOf(unit),
 		policy: unit.policy,
 		alertThresholds: [...unit.alertThresholds],
@@ -459,6 +636,7 @@ function toAllocation(alloc: StoredAllocation): Allocation {
 		limit: alloc.limit,
 		topUp: alloc.topUp,
 		spent: sum(dailyOfAllocation(alloc)),
+		cycle: toCycle(unitOf(alloc.unitId)),
 		isManager: isManagerOf(alloc.userId, alloc.unitId),
 	};
 }
@@ -554,7 +732,8 @@ function impactOf(
 			raiseBy,
 			canRaise: raiseBy === 0 || permissionsIn(user, level).canSetBudget,
 		});
-		needed = raiseBy;
+		// The level above counts in its own cycle: a quarterly raise is a third a month.
+		needed = Math.ceil((raiseBy * toParentOf(level)) / 10) * 10;
 		level = parentOf(level);
 	}
 	return steps;
@@ -566,11 +745,14 @@ function maxGrantable(user: BudgetPerson, request: StoredRequest): number {
 	let level: StoredUnit | undefined =
 		request.subject.type === "person" ? first : parentOf(first);
 	let total = 0;
+	// From this level's cycle to the subject's: headroom above counts in its own cycle.
+	let scale = 1;
 	while (level) {
-		total += Math.max(0, headroomOf(level));
+		total += Math.max(0, headroomOf(level)) / scale;
 		if (!permissionsIn(user, level).canSetBudget) break;
 		// The organization's budget is the ceiling of ceilings: admins can raise it freely.
 		if (!parentOf(level)) return request.amount;
+		scale *= toParentOf(level);
 		level = parentOf(level);
 	}
 	return Math.min(request.amount, Math.floor(total));
@@ -580,19 +762,44 @@ function currentOf(request: StoredRequest): {
 	limit: number;
 	spent: number;
 	daily: number[];
+	start: string;
 } {
+	const start = rangeOf(subjectUnit(request)).start;
 	if (request.subject.type === "person") {
 		const { userId, unitId } = request.subject;
 		const alloc = ledger.allocations.find(
 			(a) => a.userId === userId && a.unitId === unitId,
 		);
-		if (!alloc) return { limit: 0, spent: 0, daily: [] };
+		if (!alloc) return { limit: 0, spent: 0, daily: [], start };
 		const daily = dailyOfAllocation(alloc);
-		return { limit: limitOf(alloc), spent: sum(daily), daily };
+		return { limit: limitOf(alloc), spent: sum(daily), daily, start };
 	}
 	const unit = subjectUnit(request);
 	const daily = dailyOfUnit(unit);
-	return { limit: effective(unit), spent: sum(daily), daily };
+	return { limit: effective(unit), spent: sum(daily), daily, start };
+}
+
+/**
+ * When a request's money applies, from when it was asked: a top-up is for the cycle it was
+ * asked in and ends with it; a raise counts from that day on, every cycle.
+ */
+function appliesToOf(request: StoredRequest): BudgetRequest["appliesTo"] {
+	const unit = subjectUnit(request);
+	const asked = request.createdAt.slice(0, 10);
+	if (request.kind === "raise") {
+		return {
+			label: `From ${formatShortDate(asked)} on`,
+			from: asked,
+			until: null,
+		};
+	}
+	// A date reads the same whatever the cycle: "Until Dec 31", not "2026 only".
+	const cycle = rangeOf(unit, asked);
+	return {
+		label: `Until ${formatShortDate(cycle.end)}`,
+		from: asked,
+		until: cycle.end,
+	};
 }
 
 function toEvent(event: StoredEvent) {
@@ -651,7 +858,9 @@ function toRequestIn(
 				? new Date(escalationTime(request)).toISOString()
 				: null,
 		current: { limit: current.limit, spent: current.spent },
-		daily: toDaily(current.daily),
+		cycle: toCycle(subjectUnit(request)),
+		appliesTo: appliesToOf(request),
+		daily: toDaily(current.daily, current.start),
 		events: request.events.map(toEvent),
 		canDecide: canDecide(user, request),
 		canMove: canMove(user, request),
@@ -863,7 +1072,11 @@ export function usageQueryOptions(provider: BudgetProvider) {
 							// The unit and every unit above it.
 							path: [unit.id, ...pathOf(unit).map((above) => above.id)],
 							limit: limitOf(alloc),
-							daily: toDaily(dailyOfAllocation(alloc)),
+							cycle: toCycle(unit),
+							daily: toDaily(
+								dailyOfAllocation(alloc, { start: YEAR_START, end: TODAY }),
+								YEAR_START,
+							),
 						};
 					});
 			});
@@ -877,7 +1090,11 @@ function requestDecisions(request: StoredRequest): AuditEntry[] {
 		request.subject.type === "person"
 			? `${personOf(request.subject.userId).name}'s limit in ${unit.name}`
 			: `${unit.name}'s budget`;
-	const per = request.kind === "raise" ? "a month" : "this month";
+	const applies = appliesToOf(request);
+	const per =
+		request.kind === "raise"
+			? `${perCycle(cadenceOf(unit))}, ${applies.label.toLowerCase()}`
+			: `for ${applies.label.replace(/ only$/, "")}`;
 	return request.events.flatMap((event) => {
 		if (
 			(event.type !== "approved" && event.type !== "denied") ||
@@ -971,6 +1188,7 @@ export function budgetSessionQueryOptions() {
 					return { person, role: roleOf(person) };
 				}),
 				now: now(),
+				today: TODAY,
 				monthLabel: "December 2026",
 				dayOfMonth: DAY_OF_MONTH,
 				daysInMonth: DAYS_IN_MONTH,
@@ -1022,11 +1240,23 @@ export function myProvidersQueryOptions() {
 			const user = actingUser();
 			return PROVIDERS.map((provider) =>
 				inProvider(provider, () => {
+					/*
+					 * Limits may run on different cycles (a team's month, a group's quarter),
+					 * so they add up per month: this month's spend against a month's share.
+					 */
 					const own = ledger.allocations.filter((a) => a.userId === user.id);
+					const month = cycleContaining("monthly", TODAY, null);
 					return {
 						provider,
-						limit: sum(own.map(limitOf)),
-						spent: sum(own.map((a) => sum(dailyOfAllocation(a)))),
+						limit: round10(
+							sum(
+								own.map((a) => {
+									const unit = unitOf(a.unitId);
+									return limitOf(a) / perMonth(cadenceOf(unit), rangeOf(unit));
+								}),
+							),
+						),
+						spent: sum(own.map((a) => sum(dailyOfAllocation(a, soFar(month))))),
 					};
 				}),
 			);
@@ -1062,15 +1292,8 @@ function unitDetail(
 		path: pathOf(unit),
 		children: childrenOf(unit.id).map((child) => toUnit(child, user)),
 		allocations: allocationsOf(unit.id).map(toAllocation),
-		daily: toDaily(dailyOfUnit(unit)),
-		history: PAST_MONTHS.map((month, index) => {
-			const { budgetShare, spentShare } = pastMonth(unit.id, index);
-			return {
-				month,
-				budget: Math.round(unit.budget * budgetShare),
-				amount: Math.round(unit.budget * spentShare),
-			};
-		}),
+		daily: toDaily(dailyOfUnit(unit), rangeOf(unit).start),
+		history: historyOf(unit),
 		byModel: modelShares(unit.id, provider).map(({ model, share }) => ({
 			model,
 			amount: spent * share,
@@ -1120,6 +1343,7 @@ function requestTargets(): RequestTarget[] {
 				label: `My limit in ${unitOf(alloc.unitId).name}`,
 				limit: limitOf(alloc),
 				spent: sum(dailyOfAllocation(alloc)),
+				cycle: toCycle(unitOf(alloc.unitId)),
 				approverNames: (approverLevels(draft)[0] ?? []).map((p) => p.name),
 			};
 		});
@@ -1133,6 +1357,7 @@ function requestTargets(): RequestTarget[] {
 				label: `${unit.name}'s budget`,
 				limit: effective(unit),
 				spent: spentOfUnit(unit),
+				cycle: toCycle(unit),
 				approverNames: (approverLevels(draft)[0] ?? []).map((p) => p.name),
 			};
 		});
@@ -1189,7 +1414,7 @@ function myAllocations(user: BudgetPerson): MyAllocation[] {
 				...toAllocation(alloc),
 				unitName: unit.name,
 				unitKind: unit.kind,
-				daily: toDaily(dailyOfAllocation(alloc)),
+				daily: toDaily(dailyOfAllocation(alloc), rangeOf(unit).start),
 				policy: unit.policy,
 				approverNames: (approverLevels(draft)[0] ?? []).map((p) => p.name),
 			};
@@ -1328,9 +1553,14 @@ export function splitBudgetMutationOptions() {
 						`${child.name} already gives ${money.format(allocatedOf(child))} to its ${child.kind === "department" ? "teams" : "people"}. Lower those first.`,
 					);
 				}
-				const total = sum(
-					children.map(
-						(child) => (next.get(child.id) ?? child.budget) + child.topUp,
+				// Each child counts in the parent's cycle (a quarterly group a third a month).
+				const total = round10(
+					sum(
+						children.map(
+							(child) =>
+								((next.get(child.id) ?? child.budget) + child.topUp) *
+								toParentOf(child),
+						),
 					),
 				);
 				ensure(
@@ -1348,7 +1578,7 @@ export function splitBudgetMutationOptions() {
 							unitId: child.id,
 							aboutUserId: null,
 							subject: child.name,
-							change: `${money.format(child.budget)} -> ${money.format(budget)} a month`,
+							change: `${money.format(child.budget)} -> ${money.format(budget)} ${perCycle(cadenceOf(child))}`,
 						});
 						child.budget = budget;
 						changed.push(child);
@@ -1358,7 +1588,7 @@ export function splitBudgetMutationOptions() {
 					notify(
 						managers.filter((m) => m.unitId === child.id).map((m) => m.userId),
 						"budget-changed",
-						`${child.name}'s ${PROVIDER_NAMES[input.provider]} budget is now ${money.format(child.budget)} a month`,
+						`${child.name}'s ${PROVIDER_NAMES[input.provider]} budget is now ${money.format(child.budget)} ${perCycle(cadenceOf(child))}`,
 						`Changed by ${user.name}.`,
 						{ to: "unit", unitId: child.id },
 					);
@@ -1397,7 +1627,8 @@ export function setUnitBudgetMutationOptions() {
 				);
 				const parent = parentOf(unit);
 				if (parent) {
-					const growth = budget - unit.budget;
+					// The parent counts the growth in its own cycle.
+					const growth = round10((budget - unit.budget) * toParentOf(unit));
 					ensure(
 						growth <= headroomOf(parent),
 						`${parent.name} has only ${money.format(headroomOf(parent))} unallocated.`,
@@ -1411,14 +1642,14 @@ export function setUnitBudgetMutationOptions() {
 						unitId: unit.id,
 						aboutUserId: null,
 						subject: unit.name,
-						change: `${money.format(unit.budget)} -> ${money.format(budget)} a month`,
+						change: `${money.format(unit.budget)} -> ${money.format(budget)} ${perCycle(cadenceOf(unit))}`,
 					});
 				}
 				unit.budget = budget;
 				notify(
 					managers.filter((m) => m.unitId === unit.id).map((m) => m.userId),
 					"budget-changed",
-					`${unit.name}'s ${PROVIDER_NAMES[input.provider]} budget is now ${money.format(budget)} a month`,
+					`${unit.name}'s ${PROVIDER_NAMES[input.provider]} budget is now ${money.format(budget)} ${perCycle(cadenceOf(unit))}`,
 					`Changed by ${user.name}.`,
 					{ to: "unit", unitId: unit.id },
 				);
@@ -1527,7 +1758,7 @@ export function setMemberLimitsMutationOptions() {
 						unitId: unit.id,
 						aboutUserId: a.userId,
 						subject: `${personOf(a.userId).name}'s limit in ${unit.name}`,
-						change: `${money.format(a.limit)} -> ${money.format(limit)} a month`,
+						change: `${money.format(a.limit)} -> ${money.format(limit)} ${perCycle(cadenceOf(unit))}`,
 					});
 					const updated = { ...a, limit };
 					changed.push(updated);
@@ -1537,7 +1768,7 @@ export function setMemberLimitsMutationOptions() {
 					notify(
 						[alloc.userId],
 						"budget-changed",
-						`Your ${PROVIDER_NAMES[input.provider]} limit in ${unit.name} is now ${money.format(alloc.limit)} a month`,
+						`Your ${PROVIDER_NAMES[input.provider]} limit in ${unit.name} is now ${money.format(alloc.limit)} ${perCycle(cadenceOf(unit))}`,
 						`Changed by ${user.name}.`,
 						{ to: "mine" },
 					);
@@ -1646,8 +1877,8 @@ export function createRequestMutationOptions() {
 						actorId: user.id,
 						text:
 							input.kind === "raise"
-								? `Asked to raise by ${money.format(amount)} a month`
-								: `Asked for ${money.format(amount)}`,
+								? `Asked to raise by ${money.format(amount)} ${perCycle(cadenceOf(unitOf(subject.unitId)))}`
+								: `Asked for ${money.format(amount)} until ${formatShortDate(rangeOf(unitOf(subject.unitId)).end)}`,
 					},
 				],
 			};
@@ -1658,7 +1889,7 @@ export function createRequestMutationOptions() {
 				"request-created",
 				subject.type === "person"
 					? `${user.name} asks for ${input.kind === "raise" ? `a ${money.format(amount)} raise` : `a ${money.format(amount)} top-up`}`
-					: `${user.name} asks to raise ${unit.name} by ${money.format(amount)}${input.kind === "raise" ? " a month" : " this month"}`,
+					: `${user.name} asks to raise ${unit.name} by ${money.format(amount)} ${input.kind === "raise" ? perCycle(cadenceOf(unit)) : `until ${formatShortDate(rangeOf(unit).end)}`}`,
 				`${unit.name}. ${request.reason}`,
 				{ to: "request", requestId: request.id },
 			);
@@ -1789,10 +2020,113 @@ function decide(
 		`${user.name} approved ${money.format(amount)}${amount < request.amount ? ` of the ${money.format(request.amount)} you asked` : ""}`,
 		note ??
 			(request.kind === "raise"
-				? "Your monthly limit is higher from now on."
-				: "Available right away, for the rest of the month."),
+				? `Your limit is higher ${perCycle(cadenceOf(subjectUnit(request)))} from now on.`
+				: `Available right away, until ${formatShortDate(rangeOf(subjectUnit(request)).end)}.`),
 		{ to: "request", requestId: request.id },
 	);
+}
+
+/**
+ * Changes how often a budget starts over, or the dates of a one-time one. Set where the
+ * budget is defined (organization, departments, groups) and the same on every provider.
+ * Amounts follow so the money per month stays what it was: going from monthly to
+ * quarterly triples the budget and every limit inside it.
+ */
+export function setUnitCycleMutationOptions() {
+	return mutationOptions({
+		mutationKey: [ROOT_KEY, "set-cycle"],
+		mutationFn: async (input: {
+			unitId: string;
+			cadence: BudgetCadence;
+			/** One-time only: the dates it runs between. */
+			fixedPeriod: DateRange | null;
+		}) => {
+			await delay(250);
+			const user = actingUser();
+			const unit = unitOf(input.unitId);
+			ensure(
+				unit.kind !== "team",
+				`${unit.name} follows its department's cycle.`,
+			);
+			ensure(
+				user.isAdmin || permissionsIn(user, unit).canSetBudget,
+				`You can't change ${unit.name}'s cycle.`,
+			);
+			const fixed = input.cadence === "one-time" ? input.fixedPeriod : null;
+			if (input.cadence === "one-time") {
+				ensure(Boolean(fixed), "Pick the dates it runs between.");
+				ensure(
+					Boolean(fixed && fixed.start <= fixed.end),
+					"It has to end after it starts.",
+				);
+				ensure(
+					Boolean(fixed && fixed.end >= TODAY),
+					"Pick an end date from today on.",
+				);
+			}
+			const before = toCycle(unit);
+			const ratio =
+				perMonth(unit.cadence, rangeOf(unit)) /
+				perMonth(input.cadence, cycleContaining(input.cadence, TODAY, fixed));
+			for (const provider of PROVIDERS) {
+				inProvider(provider, () => {
+					const own = unitOf(unit.id);
+					// Only what runs on this cycle: the unit and the teams that follow it. A
+					// department or group below an organization keeps its own.
+					const inside = ledger.units.filter(
+						(u) => cycleHolder(u).id === own.id,
+					);
+					for (const each of inside) {
+						each.budget = round10(each.budget * ratio);
+						each.topUp = round10(each.topUp * ratio);
+					}
+					own.cadence = input.cadence;
+					own.fixedPeriod = fixed ? { ...fixed } : null;
+					ledger.allocations = ledger.allocations.map((a) =>
+						inside.some((u) => u.id === a.unitId)
+							? {
+									...a,
+									limit: round10(a.limit * ratio),
+									topUp: round10(a.topUp * ratio),
+								}
+							: a,
+					);
+				});
+			}
+			const after = toCycle(unitOf(unit.id));
+			const names: Record<BudgetCadence, string> = {
+				weekly: "weekly",
+				monthly: "monthly",
+				quarterly: "quarterly",
+				yearly: "yearly",
+				"one-time": "one-time",
+			};
+			const said = (cycle: BudgetCycle) =>
+				cycle.cadence === "one-time"
+					? `one-time (${cycle.label})`
+					: names[cycle.cadence];
+			record({
+				actorId: user.id,
+				action: "cycle-set",
+				provider: null,
+				unitId: unit.id,
+				aboutUserId: null,
+				subject: unit.name,
+				change: `${said(before)} -> ${said(after)}`,
+			});
+			notify(
+				managers
+					.filter((m) => isInside(m.unitId, unit.id))
+					.map((m) => m.userId),
+				"budget-changed",
+				`${unit.name}'s budget is now ${said(after)}`,
+				`Changed by ${user.name}. Amounts were converted so the money per month stays the same.`,
+				{ to: "unit", unitId: unit.id },
+			);
+		},
+		onSuccess: (_data, _input, _onMutateResult, context) =>
+			invalidateAll(context),
+	});
 }
 
 export function cancelRequestMutationOptions() {

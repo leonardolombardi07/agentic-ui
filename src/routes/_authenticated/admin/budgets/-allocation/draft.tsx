@@ -7,7 +7,7 @@ import { formatMoney } from "../-shared/format";
 export type DraftBase = {
 	id: string;
 	label: string;
-	/** This month's amount, top-ups included. */
+	/** This cycle's amount, top-ups included. */
 	value: number;
 	min: number;
 };

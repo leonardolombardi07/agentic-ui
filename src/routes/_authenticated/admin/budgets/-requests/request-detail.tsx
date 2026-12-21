@@ -3,6 +3,7 @@ import { cn } from "cn";
 import {
 	BanIcon,
 	BellRingIcon,
+	CalendarClockIcon,
 	CircleCheckIcon,
 	CircleXIcon,
 	ClockAlertIcon,
@@ -23,6 +24,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { formatShortDate } from "@/lib/api/budgets/cycles";
 import {
 	cancelRequestMutationOptions,
 	commentRequestMutationOptions,
@@ -33,14 +35,14 @@ import type {
 	RequestEvent,
 } from "@/lib/api/types/budgets";
 import { DailySparkline } from "../-shared/charts";
+import { CycleChip } from "../-shared/cycle";
 import {
 	forecastOf,
 	formatDateTime,
-	formatDay,
 	formatMoney,
 	formatPercent,
 	formatRelative,
-	runOutDay,
+	runOutDate,
 } from "../-shared/format";
 import { HelpTip } from "../-shared/help-tip";
 import {
@@ -81,8 +83,9 @@ export function RequestDetail({
 	const isPerson = request.subject.type === "person";
 	const firstName = request.requester.name.split(" ")[0];
 	const { limit, spent } = request.current;
-	const forecast = forecastOf(spent, session);
-	const runsOut = runOutDay(spent, limit, session);
+	const { cycle } = request;
+	const forecast = forecastOf(spent, cycle);
+	const runsOut = runOutDate(spent, limit, cycle);
 
 	useEffect(() => {
 		if (!focusDecision) return;
@@ -117,6 +120,15 @@ export function RequestDetail({
 							: `For ${request.unitName}'s budget`}{" "}
 						on {PROVIDERS[request.provider].label}
 					</p>
+					<p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+						<span
+							className="inline-flex items-center gap-1 rounded-full bg-control-active px-2 py-0.5 font-medium text-foreground"
+							data-testid="request-applies-to"
+						>
+							<CalendarClockIcon className="size-3.5" />
+							{request.appliesTo.label}
+						</span>
+					</p>
 					<StatusLine request={request} session={session} />
 				</div>
 				<Tooltip>
@@ -149,13 +161,16 @@ export function RequestDetail({
 						{isPerson
 							? `${firstName}'s spend in ${request.unitName}`
 							: `${request.unitName}'s spend`}{" "}
-						this month
+						{cycle.cadence === "one-time" ? "so far" : `in ${cycle.label}`}
 						<HelpTip label="About this spend">
 							The line is daily spend. Above the dashed line is faster than the
 							limit lasts.
 						</HelpTip>
 					</h3>
-					<HealthBadge spent={spent} limit={limit} month={session} />
+					<span className="flex flex-wrap items-center justify-end gap-2">
+						<CycleChip cycle={cycle} />
+						<HealthBadge spent={spent} limit={limit} cycle={cycle} />
+					</span>
 				</div>
 				<div className="grid grid-cols-3 gap-3 text-sm">
 					<Figure label="Spent" value={formatMoney(spent)} />
@@ -169,15 +184,15 @@ export function RequestDetail({
 						value={formatMoney(forecast)}
 						detail={
 							runsOut
-								? `Runs out ${formatDay(`${session.now.slice(0, 8)}${String(runsOut).padStart(2, "0")}T00:00:00Z`)}`
-								: "Lasts the month"
+								? `Runs out ${formatShortDate(runsOut)}`
+								: `Lasts until ${formatShortDate(cycle.end)}`
 						}
 					/>
 				</div>
-				<UsageMeter spent={spent} limit={limit} month={session} />
+				<UsageMeter spent={spent} limit={limit} cycle={cycle} />
 				<DailySparkline
 					daily={request.daily}
-					limitPerDay={limit / session.daysInMonth}
+					limitPerDay={limit / cycle.daysTotal}
 				/>
 			</section>
 

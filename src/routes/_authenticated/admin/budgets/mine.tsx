@@ -7,23 +7,25 @@ import {
 	ShieldCheckIcon,
 } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { addDays, formatShortDate } from "@/lib/api/budgets/cycles";
 import {
 	budgetRequestsQueryOptions,
 	budgetSessionQueryOptions,
 	myBudgetQueryOptions,
 	myProvidersQueryOptions,
 } from "@/lib/api/budgets/queries";
-import type { BudgetSession, MyAllocation } from "@/lib/api/types/budgets";
+import type { MyAllocation } from "@/lib/api/types/budgets";
 import { seo } from "@/lib/seo";
 import { StatusLine } from "./-requests/request-list";
 import { DailySparkline } from "./-shared/charts";
+import { CycleChip } from "./-shared/cycle";
 import {
 	forecastOf,
-	formatDay,
 	formatMoney,
 	formatPercent,
 	formatRelative,
-	runOutDay,
+	perCycle,
+	runOutDate,
 } from "./-shared/format";
 import { HelpTip } from "./-shared/help-tip";
 import {
@@ -52,7 +54,7 @@ export const Route = createFileRoute("/_authenticated/admin/budgets/mine")({
 });
 
 /**
- * The view everyone has: how much AI they can still use this month, where it's charged,
+ * The view everyone has: how much AI they can still use in each cycle, where it's charged,
  * and a one-click way to ask for more before they run out rather than after.
  */
 function Mine() {
@@ -66,8 +68,6 @@ function Mine() {
 	const mine = requests.filter(
 		(request) => request.requester.id === session.user.id,
 	);
-	const totalLimit = allocations.reduce((sum, a) => sum + a.limit + a.topUp, 0);
-	const totalSpent = allocations.reduce((sum, a) => sum + a.spent, 0);
 
 	return (
 		<div
@@ -82,8 +82,8 @@ function Mine() {
 							{PROVIDERS[provider].label}
 						</span>
 						<HelpTip label="About your AI budget">
-							{formatMoney(totalSpent)} of {formatMoney(totalLimit)} used in{" "}
-							{session.monthLabel}. Resets on the 1st.
+							Each limit runs on its own cycle, shown on its card: a monthly
+							team resets on the 1st, a one-time group ends on its date.
 							{allocations.length > 1
 								? " Work for a group, in its agents and sessions, is charged to the group. Everything else is charged to your team."
 								: null}
@@ -101,7 +101,16 @@ function Mine() {
 				</Link>
 			</div>
 
-			<ProviderStrip session={session} totals={totals} active={provider} />
+			{/* Totals mix cycles, so they are per month: this calendar month's pace. */}
+			<ProviderStrip
+				cycle={{
+					cadence: "monthly",
+					daysGone: session.dayOfMonth,
+					daysTotal: session.daysInMonth,
+				}}
+				totals={totals}
+				active={provider}
+			/>
 
 			{allocations.length === 0 ? (
 				<p className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
@@ -112,7 +121,6 @@ function Mine() {
 					{allocations.map((allocation, index) => (
 						<AllocationCard
 							key={allocation.unitId}
-							session={session}
 							allocation={allocation}
 							targetIndex={index}
 						/>
@@ -157,8 +165,10 @@ function Mine() {
 											<span className="font-medium tabular-nums">
 												{formatMoney(request.amount)}
 											</span>{" "}
-											{request.kind === "raise" ? "a month" : "this month"} -{" "}
-											{request.unitName}
+											{request.kind === "raise"
+												? perCycle(request.cycle.cadence)
+												: request.appliesTo.label.toLowerCase()}{" "}
+											- {request.unitName}
 										</span>
 										<StatusLine request={request} session={session} />
 									</span>
@@ -176,21 +186,20 @@ function Mine() {
 }
 
 function AllocationCard({
-	session,
 	allocation,
 	targetIndex,
 }: {
-	session: BudgetSession;
 	allocation: MyAllocation;
 	/** Its position in the request form's list, to preselect it. */
 	targetIndex: number;
 }) {
 	const limit = allocation.limit + allocation.topUp;
 	const left = Math.max(0, limit - allocation.spent);
-	const forecast = forecastOf(allocation.spent, session);
-	const runsOut = runOutDay(allocation.spent, limit, session);
+	const { cycle } = allocation;
+	const forecast = forecastOf(allocation.spent, cycle);
+	const runsOut = runOutDate(allocation.spent, limit, cycle);
 	const Icon = UNIT_KIND_ICONS[allocation.unitKind];
-	const daysLeft = session.daysInMonth - session.dayOfMonth;
+	const daysLeft = cycle.daysTotal - cycle.daysGone;
 
 	return (
 		<section
@@ -210,8 +219,9 @@ function AllocationCard({
 						</span>
 					</div>
 				</div>
-				<HealthBadge spent={allocation.spent} limit={limit} month={session} />
+				<HealthBadge spent={allocation.spent} limit={limit} cycle={cycle} />
 			</header>
+			<CycleChip cycle={cycle} className="self-start" />
 
 			<div className="flex flex-col gap-1">
 				<span className="text-3xl font-semibold tracking-tight tabular-nums">
@@ -222,22 +232,25 @@ function AllocationCard({
 					{allocation.topUp > 0
 						? ` (includes a ${formatMoney(allocation.topUp)} top-up)`
 						: ""}{" "}
-					- {daysLeft} days to go
+					-{" "}
+					{daysLeft === 0
+						? "last day"
+						: `${daysLeft} ${daysLeft === 1 ? "day" : "days"} to go`}
 				</span>
 			</div>
 
-			<UsageMeter spent={allocation.spent} limit={limit} month={session} />
+			<UsageMeter spent={allocation.spent} limit={limit} cycle={cycle} />
 
 			<p className="text-sm text-text-secondary">
 				{runsOut
-					? `At your pace you run out around ${formatDay(`${session.now.slice(0, 8)}${String(runsOut).padStart(2, "0")}T00:00:00Z`)}.`
-					: `At your pace you'll use ${formatPercent(limit > 0 ? forecast / limit : 0)} by month end.`}
+					? `At your pace you run out around ${formatShortDate(runsOut)}.`
+					: `At your pace you'll use ${formatPercent(limit > 0 ? forecast / limit : 0)} by ${formatShortDate(cycle.end)}.`}
 			</p>
 
 			<div className="flex flex-col gap-1">
 				<DailySparkline
 					daily={allocation.daily}
-					limitPerDay={limit / session.daysInMonth}
+					limitPerDay={limit / cycle.daysTotal}
 					height={48}
 				/>
 				<span className="text-xs text-muted-foreground">
@@ -253,7 +266,7 @@ function AllocationCard({
 				)}
 				<span>
 					{allocation.policy === "block"
-						? "At the limit, AI stops for you here until the 1st or a top-up."
+						? `At the limit, AI stops for you here until ${cycle.cadence === "one-time" ? "a top-up" : `${formatShortDate(addDays(cycle.end, 1))} or a top-up`}.`
 						: "At the limit you keep working; your managers are told."}{" "}
 					Requests go to {allocation.approverNames.join(" and ") || "an admin"}.
 				</span>

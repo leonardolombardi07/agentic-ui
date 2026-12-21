@@ -1,5 +1,6 @@
 import { ORGANIZATION_NAME, USERS } from "@/lib/api/knowledge-base/mock-data";
 import type {
+	BudgetCadence,
 	BudgetPerson,
 	BudgetProvider,
 	BudgetUnitKind,
@@ -23,6 +24,9 @@ export const MOCK_NOW = "2026-12-18T12:00:00.000Z";
 export const MONTH = "2026-12";
 export const DAYS_IN_MONTH = 31;
 export const DAY_OF_MONTH = 18;
+export const TODAY = "2026-12-18";
+/** The first day the mock has spend for: enough for last year's cycles to compare with. */
+export const SPEND_FROM = "2025-01-01";
 
 export const ORGANIZATION_UNIT_ID = "org-acme";
 
@@ -129,10 +133,15 @@ export type StoredUnit = {
 	kind: BudgetUnitKind;
 	name: string;
 	parentId: string | null;
+	/** Per cycle. */
 	budget: number;
 	topUp: number;
 	policy: LimitPolicy;
 	alertThresholds: number[];
+	/** Only where a budget is defined (organization, departments, groups); teams follow. */
+	cadence: BudgetCadence;
+	/** One-time budgets only: the dates it runs between. */
+	fixedPeriod: { start: string; end: string } | null;
 };
 
 function unit(
@@ -141,7 +150,11 @@ function unit(
 	name: string,
 	parentId: string | null,
 	budget: number,
-	policy: LimitPolicy = "allow-overage",
+	options: {
+		policy?: LimitPolicy;
+		cadence?: BudgetCadence;
+		fixedPeriod?: { start: string; end: string };
+	} = {},
 ): StoredUnit {
 	return {
 		id,
@@ -150,26 +163,42 @@ function unit(
 		parentId,
 		budget,
 		topUp: 0,
-		policy,
+		policy: options.policy ?? "allow-overage",
 		alertThresholds: [50, 80, 100],
+		cadence: options.cadence ?? "monthly",
+		fixedPeriod: options.fixedPeriod ?? null,
 	};
 }
 
 const ORG = ORGANIZATION_UNIT_ID;
 
-/** Same ids as the Knowledge Base spaces, so both screens point at the same things. */
+/**
+ * Same ids as the Knowledge Base spaces, so both screens point at the same things. Each
+ * cadence shows up once: People plans by the year, the board by the quarter, and the
+ * launch taskforce has one budget for its three months. Per month they come to what the
+ * organization's monthly budget covers ($32k + $9k + $6k + $5k + $3k of $60k).
+ */
 export const UNITS: StoredUnit[] = [
 	unit(ORG, "organization", ORGANIZATION_NAME, null, 60_000),
 	unit("sp-eng", "department", "Engineering", ORG, 32_000),
 	unit("sp-eng-platform", "team", "Platform", "sp-eng", 14_000),
 	unit("sp-eng-data", "team", "Data Science", "sp-eng", 15_000),
 	unit("sp-fin", "department", "Finance", ORG, 9_000),
-	unit("sp-fin-treasury", "team", "Treasury", "sp-fin", 4_000, "block"),
-	unit("sp-fin-mna", "team", "M&A", "sp-fin", 3_500, "block"),
-	unit("sp-people", "department", "People", ORG, 6_000),
-	unit("sp-people-talent", "team", "Talent", "sp-people", 4_500),
-	unit("sp-group-launch", "group", "Q4 Launch Taskforce", ORG, 5_000),
-	unit("sp-group-board", "group", "Executive Board", ORG, 3_000),
+	unit("sp-fin-treasury", "team", "Treasury", "sp-fin", 4_000, {
+		policy: "block",
+	}),
+	unit("sp-fin-mna", "team", "M&A", "sp-fin", 3_500, { policy: "block" }),
+	unit("sp-people", "department", "People", ORG, 72_000, {
+		cadence: "yearly",
+	}),
+	unit("sp-people-talent", "team", "Talent", "sp-people", 54_000),
+	unit("sp-group-launch", "group", "Q4 Launch Taskforce", ORG, 15_000, {
+		cadence: "one-time",
+		fixedPeriod: { start: "2026-10-01", end: "2026-12-31" },
+	}),
+	unit("sp-group-board", "group", "Executive Board", ORG, 9_000, {
+		cadence: "quarterly",
+	}),
 ];
 
 /** A person's limit in a team or group, and how fast they spend it (share of the limit per month). */
@@ -215,21 +244,24 @@ export const ALLOCATIONS: StoredAllocation[] = [
 	allocation("sp-fin-mna", "u-helena", 1_000, 0.5),
 	allocation("sp-fin-mna", "u-vitor", 1_200, 1.1),
 
-	allocation("sp-people-talent", "u-diego", 900, 0.6),
-	allocation("sp-people-talent", "u-larissa", 1_000, 0.85),
-	allocation("sp-people-talent", "u-mateus", 900, 0.9),
-	allocation("sp-people-talent", "u-isabela", 900, 1.4),
+	// Yearly, like People's budget.
+	allocation("sp-people-talent", "u-diego", 10_800, 0.6),
+	allocation("sp-people-talent", "u-larissa", 12_000, 0.85),
+	allocation("sp-people-talent", "u-mateus", 10_800, 0.9),
+	allocation("sp-people-talent", "u-isabela", 10_800, 1.1),
 
-	allocation("sp-group-launch", "u-diego", 800, 1.0),
-	allocation("sp-group-launch", "u-ana", 800, 1.2),
-	allocation("sp-group-launch", "u-bruno", 800, 1.45),
-	allocation("sp-group-launch", "u-tiago", 800, 1.1),
-	allocation("sp-group-launch", "u-larissa", 800, 1.3),
+	// For the taskforce's three months.
+	allocation("sp-group-launch", "u-diego", 2_400, 1.0),
+	allocation("sp-group-launch", "u-ana", 2_400, 1.2),
+	allocation("sp-group-launch", "u-bruno", 2_400, 1.45),
+	allocation("sp-group-launch", "u-tiago", 2_400, 1.1),
+	allocation("sp-group-launch", "u-larissa", 2_400, 1.3),
 
-	allocation("sp-group-board", "u-helena", 700, 0.8),
-	allocation("sp-group-board", "u-carla", 600, 0.6),
-	allocation("sp-group-board", "u-marina", 600, 0.5),
-	allocation("sp-group-board", "u-diego", 600, 0.4),
+	// Per quarter.
+	allocation("sp-group-board", "u-helena", 2_100, 0.8),
+	allocation("sp-group-board", "u-carla", 1_800, 0.6),
+	allocation("sp-group-board", "u-marina", 1_800, 0.5),
+	allocation("sp-group-board", "u-diego", 1_800, 0.4),
 ];
 
 /** Budget managers, one unit each. Admins are not listed: they manage everything. */
@@ -244,48 +276,45 @@ export const MANAGERS: { unitId: string; userId: string }[] = [
 ];
 
 /**
- * Daily spend of one allocation, days 1 to today. Weekdays carry the work, weekends a
- * little; a seeded wobble keeps it from looking drawn with a ruler.
+ * Daily spend of one allocation from `SPEND_FROM` to today, one number a day. The pace is
+ * against the limit over its cycle (`cycleDays`); spend grew over the last two years, so
+ * earlier days are lighter. Weekdays carry the work, weekends a little, and a seeded
+ * wobble keeps it from looking drawn with a ruler. Nothing before `activeFrom`: a one-time
+ * budget has no spend before it starts.
  */
 export function dailySpend(
 	alloc: StoredAllocation,
 	provider: BudgetProvider,
+	cycleDays: number,
+	activeFrom: string,
 ): number[] {
 	// Claude keeps the original seed, so the numbers people already know stay put.
 	const salt = provider === "claude" ? "" : `:${provider}`;
 	const next = random(hash(`${alloc.unitId}:${alloc.userId}${salt}`));
-	const perDay = (alloc.limit * alloc.pace) / DAYS_IN_MONTH;
+	const perDay = (alloc.limit * alloc.pace) / cycleDays;
+	const start = Date.parse(`${SPEND_FROM}T00:00:00Z`);
+	const total =
+		Math.round((Date.parse(`${TODAY}T00:00:00Z`) - start) / 86_400_000) + 1;
 	const days: number[] = [];
-	for (let day = 1; day <= DAY_OF_MONTH; day++) {
-		// December 1, 2026 is a Tuesday.
-		const weekday = (day + 1) % 7;
+	for (let index = 0; index < total; index++) {
+		const date = new Date(start + index * 86_400_000);
+		const iso = date.toISOString().slice(0, 10);
+		const weekday = date.getUTCDay();
 		const isWeekend = weekday === 6 || weekday === 0;
 		const wobble = 0.65 + next() * 0.7;
-		days.push(perDay * wobble * (isWeekend ? 0.35 : 1.26));
+		const growth = 0.6 + 0.4 * (index / (total - 1));
+		days.push(
+			iso < activeFrom
+				? 0
+				: perDay * growth * wobble * (isWeekend ? 0.35 : 1.26),
+		);
 	}
 	return days;
 }
 
-/** The five months before this one, oldest first. */
-export const PAST_MONTHS = [
-	"2026-07",
-	"2026-08",
-	"2026-09",
-	"2026-10",
-	"2026-11",
-];
-
-/** Share of the current budget that each past month had and spent, by unit, seeded. */
-export function pastMonth(
-	unitId: string,
-	index: number,
-): { budgetShare: number; spentShare: number } {
-	const next = random(hash(`${unitId}:history:${index}`));
-	// Budgets grew over the half year; spend followed, with a busy October.
-	const budgetShare = 0.7 + index * 0.075;
-	const spentShare =
-		budgetShare * (0.72 + next() * 0.3 + (index === 3 ? 0.08 : 0));
-	return { budgetShare, spentShare };
+/** How the budget of a past cycle compared with today's: budgets grew with spend. */
+export function pastBudgetShare(daysAgo: number): number {
+	return Math.max(0.6, 1 - daysAgo / 1_400);
 }
 
 /**
@@ -655,6 +684,63 @@ export const REQUESTS: StoredRequest[] = [
 				type: "denied",
 				actorId: "u-carla",
 				text: "Denied",
+			},
+		],
+	},
+	{
+		id: "req-tiago-november",
+		provider: "claude",
+		requesterId: "u-tiago",
+		subject: { type: "person", userId: "u-tiago", unitId: "sp-eng-platform" },
+		kind: "top-up",
+		amount: 300,
+		reason: "Incident review backlog after the November outage.",
+		status: "approved",
+		stage: "decision",
+		lineManagerView: null,
+		approvedAmount: 300,
+		createdAt: "2026-11-20T10:00:00.000Z",
+		decidedAt: "2026-11-20T15:30:00.000Z",
+		decidedById: "u-rafael",
+		decisionNote: "For November only. Let's look at the limit in December.",
+		events: [
+			created("2026-11-20T10:00:00.000Z", "u-tiago", "Asked for $300"),
+			{
+				at: "2026-11-20T15:30:00.000Z",
+				type: "approved",
+				actorId: "u-rafael",
+				text: "Approved $300",
+			},
+		],
+	},
+	{
+		id: "req-larissa-launch",
+		provider: "claude",
+		requesterId: "u-larissa",
+		subject: {
+			type: "person",
+			userId: "u-larissa",
+			unitId: "sp-group-launch",
+		},
+		kind: "top-up",
+		amount: 400,
+		reason:
+			"Candidate outreach for the launch roles, ahead of the hiring push.",
+		status: "approved",
+		stage: "decision",
+		lineManagerView: null,
+		approvedAmount: 400,
+		createdAt: "2026-10-28T09:00:00.000Z",
+		decidedAt: "2026-10-28T11:40:00.000Z",
+		decidedById: "u-diego",
+		decisionNote: null,
+		events: [
+			created("2026-10-28T09:00:00.000Z", "u-larissa", "Asked for $400"),
+			{
+				at: "2026-10-28T11:40:00.000Z",
+				type: "approved",
+				actorId: "u-diego",
+				text: "Approved $400",
 			},
 		],
 	},

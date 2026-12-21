@@ -1,12 +1,8 @@
 import { cn } from "cn";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { DailySpend, MonthSpend } from "@/lib/api/types/budgets";
-import {
-	formatDay,
-	formatMoney,
-	formatMoneyCompact,
-	formatMonth,
-} from "./format";
+import { addDays } from "@/lib/api/budgets/cycles";
+import type { CycleSpend, DailySpend } from "@/lib/api/types/budgets";
+import { formatDay, formatMoney, formatMoneyCompact } from "./format";
 
 /*
  * Hand-drawn SVG charts: the app has no chart library, and these few forms don't justify
@@ -86,19 +82,21 @@ function TooltipRow({ label, value }: { label: string; value: string }) {
 const PAD = { top: 16, right: 92, bottom: 24, left: 48 };
 
 /**
- * Spend accumulated through the month against the budget: where it is, where it is
- * heading at this pace (dashed), and the line it must stay under.
+ * Spend accumulated through the budget's cycle (a week, month, quarter, year or a one-time
+ * span) against the budget: where it is, where it is heading at this pace (dashed), and
+ * the line it must stay under.
  */
 export function SpendChart({
 	daily,
 	budget,
-	daysInMonth,
+	cycle,
 	height = 220,
 	className,
 }: {
+	/** From the cycle's first day to today. */
 	daily: DailySpend[];
 	budget: number;
-	daysInMonth: number;
+	cycle: { start: string; daysTotal: number };
 	height?: number;
 	className?: string;
 }) {
@@ -111,14 +109,14 @@ export function SpendChart({
 	}
 	const spent = cumulative[cumulative.length - 1] ?? 0;
 	const today = daily.length;
-	const forecast = today > 0 ? (spent / today) * daysInMonth : 0;
+	const forecast = today > 0 ? (spent / today) * cycle.daysTotal : 0;
 	const ticks = ticksFor(Math.max(budget, forecast, spent) * 1.05);
 	const max = ticks[ticks.length - 1] || 1;
 
 	const plotWidth = Math.max(0, width - PAD.left - PAD.right);
 	const plotHeight = height - PAD.top - PAD.bottom;
 	const x = (day: number) =>
-		PAD.left + ((day - 1) / (daysInMonth - 1)) * plotWidth;
+		PAD.left + ((day - 1) / (cycle.daysTotal - 1)) * plotWidth;
 	const y = (value: number) =>
 		PAD.top + plotHeight - (value / max) * plotHeight;
 
@@ -127,12 +125,19 @@ export function SpendChart({
 		.join(" ");
 	const area = `${line} L${x(today)},${y(0)} L${x(1)},${y(0)} Z`;
 	const isOver = forecast > budget;
-	const dayLabels = [1, 8, 15, 22, daysInMonth];
+	// Five dates spread over the cycle, whatever its length.
+	const dayLabels = [
+		...new Set(
+			[0, 0.25, 0.5, 0.75, 1].map(
+				(ratio) => Math.round(ratio * (cycle.daysTotal - 1)) + 1,
+			),
+		),
+	];
 
 	function handleMove(event: React.PointerEvent<SVGRectElement>) {
 		const rect = event.currentTarget.getBoundingClientRect();
 		const ratio = (event.clientX - rect.left) / rect.width;
-		const day = Math.round(ratio * (daysInMonth - 1)) + 1;
+		const day = Math.round(ratio * (cycle.daysTotal - 1)) + 1;
 		setHover(Math.min(Math.max(day, 1), today));
 	}
 
@@ -144,7 +149,7 @@ export function SpendChart({
 				width={width}
 				height={height}
 				role="img"
-				aria-label={`Spend this month: ${formatMoney(spent)} of a ${formatMoney(budget)} budget, forecast ${formatMoney(forecast)} at month end.`}
+				aria-label={`Spend this cycle: ${formatMoney(spent)} of a ${formatMoney(budget)} budget, forecast ${formatMoney(forecast)} at its end.`}
 				className="block overflow-visible"
 			>
 				{ticks.map((tick) => (
@@ -176,9 +181,7 @@ export function SpendChart({
 						textAnchor="middle"
 						className="fill-text-dim text-[10px]"
 					>
-						{formatDay(
-							`${daily[0]?.date.slice(0, 8) ?? "2026-12-"}${String(day).padStart(2, "0")}T00:00:00Z`,
-						)}
+						{formatDay(`${addDays(cycle.start, day - 1)}T00:00:00Z`)}
 					</text>
 				))}
 
@@ -203,11 +206,11 @@ export function SpendChart({
 					Budget {formatMoneyCompact(budget)}
 				</text>
 
-				{today > 0 && today < daysInMonth ? (
+				{today > 0 && today < cycle.daysTotal ? (
 					<>
 						<line
 							x1={x(today)}
-							x2={x(daysInMonth)}
+							x2={x(cycle.daysTotal)}
 							y1={y(spent)}
 							y2={y(forecast)}
 							className={isOver ? "stroke-destructive" : "stroke-brand"}
@@ -216,7 +219,7 @@ export function SpendChart({
 							strokeLinecap="round"
 						/>
 						<circle
-							cx={x(daysInMonth)}
+							cx={x(cycle.daysTotal)}
 							cy={y(forecast)}
 							r={4}
 							className={cn(
@@ -296,19 +299,19 @@ export function SpendChart({
 					<span className="font-medium">{formatDay(hovered.date)}</span>
 					<TooltipRow label="That day" value={formatMoney(hovered.amount)} />
 					<TooltipRow
-						label="Month so far"
+						label="So far"
 						value={formatMoney(cumulative[hover - 1] ?? 0)}
 					/>
 					<TooltipRow label="Budget" value={formatMoney(budget)} />
 				</Tooltip>
 			) : null}
 			<table className="sr-only">
-				<caption>Daily spend this month</caption>
+				<caption>Daily spend this cycle</caption>
 				<thead>
 					<tr>
 						<th>Day</th>
 						<th>Spend</th>
-						<th>Month so far</th>
+						<th>So far</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -328,8 +331,8 @@ export function SpendChart({
 const HISTORY_PAD = { top: 16, right: 8, bottom: 24, left: 48 };
 
 /**
- * Past months against their budgets, and this month's forecast as a lighter column. The
- * budget of each month is a short dashed cap over its column.
+ * Past cycles (months, quarters, years...) against their budgets, and this cycle's
+ * forecast as a lighter column. Each cycle's budget is a short dashed cap over its column.
  */
 export function HistoryChart({
 	history,
@@ -337,9 +340,9 @@ export function HistoryChart({
 	height = 200,
 	className,
 }: {
-	history: MonthSpend[];
-	/** This month: spent so far and the forecast. */
-	current: { month: string; spent: number; forecast: number; budget: number };
+	history: CycleSpend[];
+	/** This cycle: spent so far and the forecast. */
+	current: { label: string; spent: number; forecast: number; budget: number };
 	height?: number;
 	className?: string;
 }) {
@@ -348,7 +351,7 @@ export function HistoryChart({
 	const months = [
 		...history.map((m) => ({ ...m, isCurrent: false, forecast: m.amount })),
 		{
-			month: current.month,
+			label: current.label,
 			amount: current.spent,
 			budget: current.budget,
 			forecast: current.forecast,
@@ -373,7 +376,7 @@ export function HistoryChart({
 				width={width}
 				height={height}
 				role="img"
-				aria-label="Spend by month against the budget"
+				aria-label="Spend by cycle against the budget"
 				className="block"
 			>
 				{ticks.map((tick) => (
@@ -401,7 +404,7 @@ export function HistoryChart({
 					const left = center - barWidth / 2;
 					const isOver = month.forecast > month.budget;
 					return (
-						<g key={month.month}>
+						<g key={month.label}>
 							{month.isCurrent ? (
 								<path
 									d={columnPath(left, y(month.forecast), barWidth, y(0))}
@@ -437,7 +440,7 @@ export function HistoryChart({
 										: "fill-text-dim",
 								)}
 							>
-								{formatMonth(month.month)}
+								{month.label}
 							</text>
 							<rect
 								x={HISTORY_PAD.left + band * index}
@@ -459,7 +462,7 @@ export function HistoryChart({
 					width={width}
 				>
 					<span className="font-medium">
-						{formatMonth(hovered.month)}
+						{hovered.label}
 						{hovered.isCurrent ? " (so far)" : ""}
 					</span>
 					<TooltipRow label="Spent" value={formatMoney(hovered.amount)} />
@@ -473,18 +476,18 @@ export function HistoryChart({
 				</Tooltip>
 			) : null}
 			<table className="sr-only">
-				<caption>Spend by month</caption>
+				<caption>Spend by cycle</caption>
 				<thead>
 					<tr>
-						<th>Month</th>
+						<th>Cycle</th>
 						<th>Spent</th>
 						<th>Budget</th>
 					</tr>
 				</thead>
 				<tbody>
 					{months.map((month) => (
-						<tr key={month.month}>
-							<td>{formatMonth(month.month)}</td>
+						<tr key={month.label}>
+							<td>{month.label}</td>
 							<td>{formatMoney(month.amount)}</td>
 							<td>{formatMoney(month.budget)}</td>
 						</tr>

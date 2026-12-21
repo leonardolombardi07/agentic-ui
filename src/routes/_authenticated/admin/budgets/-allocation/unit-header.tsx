@@ -9,14 +9,17 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { addDays, formatShortDate } from "@/lib/api/budgets/cycles";
 import { setUnitBudgetMutationOptions } from "@/lib/api/budgets/queries";
 import type { BudgetSession, UnitDetail } from "@/lib/api/types/budgets";
+import { CycleChip } from "../-shared/cycle";
 import {
+	cycleNoun,
 	forecastOf,
-	formatDay,
 	formatMoney,
 	formatPercent,
-	runOutDay,
+	perCycle,
+	runOutDate,
 } from "../-shared/format";
 import {
 	HealthBadge,
@@ -26,6 +29,7 @@ import {
 	UNIT_KIND_LABELS,
 } from "../-shared/meta";
 import { useProvider } from "../-shared/providers";
+import { CycleEditor } from "./cycle-editor";
 import { MoneyInput } from "./money-input";
 
 /** Who sets a unit's own budget, for those who can't: the rule, in the user's terms. */
@@ -49,8 +53,11 @@ export function UnitHeader({
 	const { unit, path, managers } = detail;
 	const Icon = UNIT_KIND_ICONS[unit.kind];
 	const limit = unit.budget + unit.topUp;
-	const forecast = forecastOf(unit.spent, session);
-	const runOut = runOutDay(unit.spent, limit, session);
+	const { cycle } = unit;
+	const forecast = forecastOf(unit.spent, cycle);
+	const runOut = runOutDate(unit.spent, limit, cycle);
+	// Teams follow their department's cycle; everyone else sets their own.
+	const canSetCycle = unit.permissions.canSetBudget && unit.kind !== "team";
 	const headroom = limit - unit.allocated;
 	const isManager = unit.managerIds.includes(session.user.id);
 	const givesTo =
@@ -97,7 +104,13 @@ export function UnitHeader({
 							? ` - ${unit.memberCount} ${unit.memberCount === 1 ? "person" : "people"}`
 							: ""}
 					</span>
-					<HealthBadge spent={unit.spent} limit={limit} month={session} />
+					<HealthBadge spent={unit.spent} limit={limit} cycle={cycle} />
+					<span className="flex items-center gap-0.5">
+						<CycleChip cycle={cycle} />
+						{canSetCycle ? (
+							<CycleEditor key={unit.id} unit={unit} today={session.today} />
+						) : null}
+					</span>
 					<div className="flex-1" />
 					<Managers detail={detail} />
 				</div>
@@ -124,17 +137,19 @@ export function UnitHeader({
 				<StatTile
 					label="Spent"
 					value={formatMoney(unit.spent)}
-					detail={`${formatPercent(limit > 0 ? unit.spent / limit : 0)} of the budget, day ${session.dayOfMonth} of ${session.daysInMonth}`}
+					detail={`${formatPercent(limit > 0 ? unit.spent / limit : 0)} of the budget, day ${cycle.daysGone} of ${cycle.daysTotal}`}
 					testId="allocation-spent"
 				/>
 				<StatTile
-					label="Forecast at month end"
+					label={`Forecast on ${formatShortDate(cycle.end)}`}
 					value={formatMoney(forecast)}
 					tone={forecast > limit ? "danger" : "default"}
 					detail={
 						runOut
-							? `Runs out around ${formatDay(`${detail.daily[0]?.date.slice(0, 8) ?? "2026-12-"}${String(runOut).padStart(2, "0")}T00:00:00Z`)} at this pace`
-							: `${formatMoney(limit - forecast)} to spare at this pace`
+							? `Runs out around ${formatShortDate(runOut)} at this pace`
+							: cycle.cadence === "one-time"
+								? `${formatMoney(limit - forecast)} to spare when it ends`
+								: `${formatMoney(limit - forecast)} to spare at the end of ${cycleNoun(cycle.cadence).replace("the ", "")}`
 					}
 					testId="allocation-forecast"
 				/>
@@ -218,8 +233,8 @@ function Managers({ detail }: { detail: UnitDetail }) {
 }
 
 /**
- * The monthly budget, editable in place by whoever may set it. Raising it takes from the
- * parent's unallocated money, which the API checks.
+ * The budget per cycle, editable in place by whoever may set it. Raising it takes from
+ * the parent's unallocated money, which the API checks.
  */
 function BudgetTile({ detail }: { detail: UnitDetail }) {
 	const { unit } = detail;
@@ -241,7 +256,7 @@ function BudgetTile({ detail }: { detail: UnitDetail }) {
 				onSuccess: () => {
 					setDraft(undefined);
 					snackbar.show(
-						`${unit.name}'s budget is now ${formatMoney(draft)} a month. Its managers were notified.`,
+						`${unit.name}'s budget is now ${formatMoney(draft)} ${perCycle(unit.cycle.cadence)}. Its managers were notified.`,
 					);
 				},
 				onError: (error) => snackbar.show(error.message),
@@ -255,7 +270,7 @@ function BudgetTile({ detail }: { detail: UnitDetail }) {
 			data-testid="allocation-budget"
 		>
 			<span className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
-				Monthly budget
+				Budget {perCycle(unit.cycle.cadence)}
 				{unit.permissions.canSetBudget && !isEditing ? (
 					<Tooltip>
 						<TooltipTrigger
@@ -263,7 +278,7 @@ function BudgetTile({ detail }: { detail: UnitDetail }) {
 								<Button
 									variant="ghost"
 									size="icon-xs"
-									aria-label={`Change ${unit.name}'s monthly budget`}
+									aria-label={`Change ${unit.name}'s budget`}
 									onClick={() => setDraft(unit.budget)}
 									data-testid="allocation-budget-edit"
 								/>
@@ -271,7 +286,7 @@ function BudgetTile({ detail }: { detail: UnitDetail }) {
 						>
 							<PencilIcon />
 						</TooltipTrigger>
-						<TooltipContent>Change the monthly budget</TooltipContent>
+						<TooltipContent>Change the budget</TooltipContent>
 					</Tooltip>
 				) : null}
 			</span>
@@ -286,7 +301,7 @@ function BudgetTile({ detail }: { detail: UnitDetail }) {
 					<MoneyInput
 						value={draft}
 						onValueChange={setDraft}
-						aria-label={`${unit.name}'s monthly budget`}
+						aria-label={`${unit.name}'s budget ${perCycle(unit.cycle.cadence)}`}
 						autoFocus
 						onKeyDown={(event) => {
 							if (event.key === "Escape") setDraft(undefined);
@@ -320,8 +335,10 @@ function BudgetTile({ detail }: { detail: UnitDetail }) {
 			)}
 			<span className="text-xs text-muted-foreground">
 				{unit.topUp > 0
-					? `${formatMoney(unit.budget)} a month + ${formatMoney(unit.topUp)} top-up`
-					: "Every month"}
+					? `${formatMoney(unit.budget)} ${perCycle(unit.cycle.cadence)} + ${formatMoney(unit.topUp)} top-up until ${formatShortDate(unit.cycle.end)}`
+					: unit.cycle.cadence === "one-time"
+						? `Until ${formatShortDate(unit.cycle.end)}`
+						: `Resets ${formatShortDate(addDays(unit.cycle.end, 1))}`}
 			</span>
 		</div>
 	);

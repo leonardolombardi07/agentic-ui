@@ -4,8 +4,8 @@ import { cn } from "cn";
 import { TriangleAlertIcon } from "lucide-react";
 import { snackbar } from "@/components/ui/snackbar";
 import { splitBudgetMutationOptions } from "@/lib/api/budgets/queries";
-import type { BudgetSession, UnitDetail } from "@/lib/api/types/budgets";
-import { forecastOf, formatMoney } from "../-shared/format";
+import type { UnitDetail } from "@/lib/api/types/budgets";
+import { forecastOf, formatMoney, perCycle } from "../-shared/format";
 import { Panel, UNIT_KIND_ICONS, UsageMeter } from "../-shared/meta";
 import { useProvider } from "../-shared/providers";
 import { type DraftBase, DraftSummary, formatDelta, useDraft } from "./draft";
@@ -14,15 +14,11 @@ import { SplitBar } from "./split-bar";
 
 /**
  * How a unit's budget is split between its children: the draggable bar for the feel of
- * it, a table for exact numbers, both editing the same draft until Apply.
+ * it, a table for exact numbers, both editing the same draft until Apply. The draft and
+ * the bar count in this unit's cycle; where a child runs on another (a yearly department
+ * under a monthly organization), its row shows its own amount and what it is here.
  */
-export function SplitPanel({
-	detail,
-	session,
-}: {
-	detail: UnitDetail;
-	session: BudgetSession;
-}) {
+export function SplitPanel({ detail }: { detail: UnitDetail }) {
 	const { unit, children } = detail;
 	const canEdit = unit.permissions.canSplitBudget;
 	const provider = useProvider();
@@ -31,9 +27,9 @@ export function SplitPanel({
 	const bases: DraftBase[] = children.map((child) => ({
 		id: child.id,
 		label: child.name,
-		value: child.budget + child.topUp,
-		// A child keeps at least what it gave away; its top-up is spoken for this month.
-		min: Math.max(child.allocated, child.topUp),
+		value: Math.round((child.budget + child.topUp) * child.toParent),
+		// A child keeps at least what it gave away; its top-up is spoken for this cycle.
+		min: Math.ceil(Math.max(child.allocated, child.topUp) * child.toParent),
 	}));
 	const draft = useDraft(bases);
 	const drafted = bases.reduce((sum, base) => sum + draft.amountOf(base), 0);
@@ -54,7 +50,11 @@ export function SplitPanel({
 				parentId: unit.id,
 				budgets: draft.changes.map((change) => {
 					const child = children.find((c) => c.id === change.id);
-					return { unitId: change.id, budget: change.to - (child?.topUp ?? 0) };
+					const toParent = child?.toParent ?? 1;
+					return {
+						unitId: change.id,
+						budget: Math.round(change.to / toParent) - (child?.topUp ?? 0),
+					};
 				}),
 			},
 			{
@@ -109,7 +109,7 @@ export function SplitPanel({
 						<th className="hidden w-1/4 py-2 font-medium @3xl:table-cell">
 							Spent of new budget
 						</th>
-						<th className="w-36 py-2 text-right font-medium">Monthly budget</th>
+						<th className="w-36 py-2 text-right font-medium">Budget</th>
 						<th className="w-24 py-2 text-right font-medium">Change</th>
 					</tr>
 				</thead>
@@ -119,7 +119,9 @@ export function SplitPanel({
 						if (!base) return null;
 						const value = draft.amountOf(base);
 						const delta = value - base.value;
-						const forecast = forecastOf(child.spent, session);
+						// In the child's own cycle, for its row; times `toParent` against the draft.
+						const own = Math.round(value / child.toParent);
+						const forecast = forecastOf(child.spent, child.cycle);
 						const Icon = UNIT_KIND_ICONS[child.kind];
 						return (
 							<tr
@@ -139,7 +141,7 @@ export function SplitPanel({
 									<RowHint
 										value={value}
 										min={base.min}
-										forecast={forecast}
+										forecast={Math.round(forecast * child.toParent)}
 										minReason={`it already gives ${formatMoney(child.allocated)} away`}
 									/>
 								</td>
@@ -147,8 +149,8 @@ export function SplitPanel({
 									<div className="flex flex-col gap-1.5 pt-1">
 										<UsageMeter
 											spent={child.spent}
-											limit={value}
-											month={session}
+											limit={own}
+											cycle={child.cycle}
 											size="sm"
 										/>
 										<span className="text-xs text-muted-foreground tabular-nums">
@@ -159,19 +161,32 @@ export function SplitPanel({
 								<td className="py-2.5">
 									{canEdit ? (
 										<MoneyInput
-											value={value - child.topUp}
+											value={own - child.topUp}
 											onValueChange={(next) =>
-												draft.set([{ id: child.id, value: next + child.topUp }])
+												draft.set([
+													{
+														id: child.id,
+														value: Math.round(
+															(next + child.topUp) * child.toParent,
+														),
+													},
+												])
 											}
-											aria-label={`${child.name}'s monthly budget`}
+											aria-label={`${child.name}'s budget ${perCycle(child.cycle.cadence)}`}
 											aria-invalid={value < base.min}
 											data-testid="allocation-split-input"
 										/>
 									) : (
 										<span className="block text-right tabular-nums">
-											{formatMoney(value - child.topUp)}
+											{formatMoney(own - child.topUp)}
 										</span>
 									)}
+									<span className="block pt-1 text-right text-xs text-muted-foreground">
+										{perCycle(child.cycle.cadence)}
+										{child.toParent !== 1
+											? `, ${formatMoney(value)} ${perCycle(unit.cycle.cadence)} here`
+											: null}
+									</span>
 									{child.topUp > 0 ? (
 										<span className="block pt-1 text-right text-xs text-muted-foreground">
 											+ {formatMoney(child.topUp)} top-up

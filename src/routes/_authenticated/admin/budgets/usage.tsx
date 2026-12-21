@@ -9,6 +9,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { formatRange } from "@/lib/api/budgets/cycles";
 import {
 	budgetSessionQueryOptions,
 	budgetUnitsQueryOptions,
@@ -16,29 +17,34 @@ import {
 } from "@/lib/api/budgets/queries";
 import type { BudgetPerson, BudgetUnit } from "@/lib/api/types/budgets";
 import { seo } from "@/lib/seo";
-import { formatDay, formatMoney, formatPercent } from "./-shared/format";
+import { formatMoney, formatPercent } from "./-shared/format";
 import { HelpTip } from "./-shared/help-tip";
 import { Panel, StatTile } from "./-shared/meta";
+import {
+	PeriodFilter,
+	PeriodSearchSchema,
+	periodOf,
+	presetRange,
+} from "./-shared/period-filter";
 import { DEFAULT_PROVIDER, PROVIDERS, useProvider } from "./-shared/providers";
 import {
 	byDay,
 	byPerson,
+	byWeek,
 	daysIn,
 	filterRows,
+	MAX_DAY_COLUMNS,
 	type Period,
 	paceOf,
 } from "./-usage/aggregate";
 import { DailyColumns } from "./-usage/daily-columns";
-import { PeopleFilter, PeriodFilter } from "./-usage/filters";
+import { PeopleFilter } from "./-usage/filters";
 import { PersonBars } from "./-usage/person-bars";
-
-const DateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 /** Every filter lives in the URL, so a view can be shared and survives a reload. */
 const UsageSearchSchema = z.object({
 	/** The period, both ends included. Absent: the month so far. */
-	from: DateSchema.optional(),
-	to: DateSchema.optional(),
+	...PeriodSearchSchema.shape,
 	/** Only people under this unit. */
 	unit: z.string().optional(),
 	/** Only these people. */
@@ -97,8 +103,9 @@ function unitOptions(
 }
 
 /**
- * How much each person spends, for any stretch of the month, under any team or group the
- * user manages. Bars compare people; the day columns show the period's shape.
+ * How much each person spends, for any period this year, under any team or group the
+ * user manages. Each limit is spread over its own cycle, so monthly, quarterly and
+ * one-time budgets compare fairly over the same days. Bars compare people; the day columns show the period's shape.
  */
 function Usage() {
 	const search = Route.useSearch();
@@ -108,19 +115,19 @@ function Usage() {
 	const { data: rows } = useSuspenseQuery(usageQueryOptions(provider));
 	const { data: units } = useSuspenseQuery(budgetUnitsQueryOptions(provider));
 
-	const today = session.now.slice(0, 10);
-	const bounds = { first: `${today.slice(0, 8)}01`, today };
-	const period: Period = {
-		from: search.from ?? bounds.first,
-		to: search.to ?? bounds.today,
-	};
+	const { today } = session;
+	const monthSoFar = presetRange("this-month", today);
+	const range = periodOf(search, monthSoFar) ?? monthSoFar;
+	const period: Period = { from: range.start, to: range.end };
 	const sort = search.sort ?? "spend";
 	const selectedPeople = search.people ?? [];
 
 	const inUnit = filterRows(rows, { unitId: search.unit });
 	const inView = filterRows(inUnit, { people: selectedPeople });
-	const people = byPerson(inView, period, session.daysInMonth, sort);
-	const days = byDay(inView, period);
+	const people = byPerson(inView, period, sort);
+	const daily = byDay(inView, period);
+	const isWeekly = daysIn(period) > MAX_DAY_COLUMNS;
+	const days = isWeekly ? byWeek(daily) : daily;
 	const total = people.reduce((sum, usage) => sum + usage.spent, 0);
 	const periodLimit = people.reduce((sum, usage) => sum + usage.periodLimit, 0);
 	const overPace = people.filter((usage) => paceOf(usage) > 1).length;
@@ -154,9 +161,8 @@ function Usage() {
 						{PROVIDERS[provider].label}
 					</span>
 					<HelpTip label="About usage">
-						{formatDay(`${period.from}T00:00:00Z`)} to{" "}
-						{formatDay(`${period.to}T00:00:00Z`)}, {daysIn(period)} days. Only
-						the teams and groups you manage.
+						{formatRange(range)}, {daysIn(period)} days. Only the teams and
+						groups you manage. Each limit counts at its own cycle's pace.
 					</HelpTip>
 				</h2>
 			</div>
@@ -167,14 +173,28 @@ function Usage() {
 				data-testid="usage-filters"
 			>
 				<PeriodFilter
-					period={period}
-					bounds={bounds}
-					onChange={(next) =>
+					value={range}
+					presets={[
+						"7d",
+						"30d",
+						"this-week",
+						"this-month",
+						"last-month",
+						"this-quarter",
+						"this-year",
+					]}
+					today={today}
+					allowAny={false}
+					earliest={presetRange("this-year", today).start}
+					onChange={(next) => {
+						const isDefault =
+							next?.start === monthSoFar.start && next.end === monthSoFar.end;
 						update({
-							from: next.from === bounds.first ? undefined : next.from,
-							to: next.to === bounds.today ? undefined : next.to,
-						})
-					}
+							from: isDefault ? undefined : next?.start,
+							to: isDefault ? undefined : next?.end,
+						});
+					}}
+					testId="usage-period"
 				/>
 				<Select
 					items={[
@@ -260,7 +280,9 @@ function Usage() {
 					value={String(overPace)}
 					tone={overPace > 0 ? "warning" : "default"}
 					detail={
-						overPace > 0 ? "Will run out before the 1st" : "Everyone on pace"
+						overPace > 0
+							? "Spending faster than their limits allow"
+							: "Everyone on pace"
 					}
 					testId="usage-over-pace"
 				/>
@@ -309,11 +331,15 @@ function Usage() {
 			</Panel>
 
 			<Panel
-				title="Spend per day"
-				description="Everyone in view, added up. Weekends are the low ones."
+				title={isWeekly ? "Spend per week" : "Spend per day"}
+				description={
+					isWeekly
+						? "Everyone in view, added up by week, Monday to Sunday."
+						: "Everyone in view, added up. Weekends are the low ones."
+				}
 				testId="usage-daily-panel"
 			>
-				<DailyColumns days={days} />
+				<DailyColumns days={days} step={isWeekly ? "week" : "day"} />
 			</Panel>
 		</div>
 	);

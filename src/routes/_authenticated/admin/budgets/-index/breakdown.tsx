@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import type { BudgetSession, UnitDetail } from "@/lib/api/types/budgets";
+import type { BudgetCycle, UnitDetail } from "@/lib/api/types/budgets";
+import { CADENCE_LABELS } from "../-shared/cycle";
 import { forecastOf, formatMoney, formatPercent } from "../-shared/format";
 import {
 	HealthBadge,
@@ -16,6 +17,7 @@ type Row = {
 	spent: number;
 	limit: number;
 	thresholds: number[];
+	cycle: BudgetCycle;
 	/** Units link to their allocation; people don't have a page. */
 	unitId?: string;
 };
@@ -24,13 +26,7 @@ type Row = {
  * One line per part of the budget: the child units of an organization or department, or
  * the people of a team or group. Sorted by forecast, so the ones heading over come first.
  */
-export function Breakdown({
-	session,
-	detail,
-}: {
-	session: BudgetSession;
-	detail: UnitDetail;
-}) {
+export function Breakdown({ detail }: { detail: UnitDetail }) {
 	const isPeople = detail.children.length === 0;
 	const rows: Row[] = isPeople
 		? detail.allocations.map((allocation) => ({
@@ -40,6 +36,7 @@ export function Breakdown({
 				spent: allocation.spent,
 				limit: allocation.limit + allocation.topUp,
 				thresholds: [],
+				cycle: allocation.cycle,
 			}))
 		: detail.children.map((child) => {
 				const Icon = UNIT_KIND_ICONS[child.kind];
@@ -50,13 +47,14 @@ export function Breakdown({
 					spent: child.spent,
 					limit: child.budget + child.topUp,
 					thresholds: child.alertThresholds,
+					cycle: child.cycle,
 					unitId: child.id,
 				};
 			});
 	const sorted = [...rows].sort(
 		(a, b) =>
-			forecastOf(b.spent, session) / Math.max(b.limit, 1) -
-			forecastOf(a.spent, session) / Math.max(a.limit, 1),
+			forecastOf(b.spent, b.cycle) / Math.max(b.limit, 1) -
+			forecastOf(a.spent, a.cycle) / Math.max(a.limit, 1),
 	);
 
 	return (
@@ -64,8 +62,8 @@ export function Breakdown({
 			title={isPeople ? "People" : "Budgets inside"}
 			description={
 				isPeople
-					? "Each person's limit this month. The lighter part of a bar is where their pace ends the month."
-					: "How each part is doing. The lighter part of a bar is where its pace ends the month; ticks are alert thresholds."
+					? "Each person's limit this cycle. The lighter part of a bar is where their pace ends it."
+					: "How each part is doing in its own cycle. The lighter part of a bar is where its pace ends that cycle; ticks are alert thresholds."
 			}
 			testId="overview-breakdown"
 		>
@@ -82,18 +80,30 @@ export function Breakdown({
 					</div>
 					<ul className="flex flex-col">
 						{sorted.map((row) => {
-							const forecast = forecastOf(row.spent, session);
+							const forecast = forecastOf(row.spent, row.cycle);
 							const content = (
 								<>
 									<span className="flex min-w-0 items-center gap-2 text-sm font-medium">
 										{row.icon}
-										<span className="truncate">{row.name}</span>
+										<span className="flex min-w-0 flex-col">
+											<span className="truncate">{row.name}</span>
+											{/* Parts can run on other cycles than this budget: say which. */}
+											{row.cycle.cadence !== detail.unit.cycle.cadence ? (
+												<span
+													className="truncate text-xs font-normal text-muted-foreground"
+													data-testid="breakdown-cycle"
+												>
+													{CADENCE_LABELS[row.cycle.cadence]} -{" "}
+													{row.cycle.label}
+												</span>
+											) : null}
+										</span>
 									</span>
 									<span className="order-last col-span-2 flex min-w-0 flex-col justify-center gap-1 @3xl:order-none @3xl:col-span-1">
 										<UsageMeter
 											spent={row.spent}
 											limit={row.limit}
-											month={session}
+											cycle={row.cycle}
 											thresholds={row.thresholds}
 										/>
 										<span className="text-xs text-muted-foreground tabular-nums">
@@ -111,7 +121,7 @@ export function Breakdown({
 										<HealthBadge
 											spent={row.spent}
 											limit={row.limit}
-											month={session}
+											cycle={row.cycle}
 										/>
 									</span>
 								</>

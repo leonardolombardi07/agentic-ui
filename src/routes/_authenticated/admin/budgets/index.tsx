@@ -4,6 +4,7 @@ import { cn } from "cn";
 import { ArrowRightIcon } from "lucide-react";
 import { z } from "zod";
 import { buttonVariants } from "@/components/ui/button";
+import { formatShortDate } from "@/lib/api/budgets/cycles";
 import {
 	budgetRequestsQueryOptions,
 	budgetSessionQueryOptions,
@@ -16,13 +17,15 @@ import { seo } from "@/lib/seo";
 import { Breakdown } from "./-index/breakdown";
 import { NeedsAttention } from "./-index/needs-attention";
 import { BarList, HistoryChart, SpendChart } from "./-shared/charts";
+import { CycleChip, pastCycles, thisCycle } from "./-shared/cycle";
 import {
+	cycleNoun,
 	forecastOf,
 	formatMoney,
 	formatPercent,
 	formatRelative,
+	perCycle,
 } from "./-shared/format";
-import { HelpTip } from "./-shared/help-tip";
 import { HealthBadge, Panel, StatTile, UNIT_KIND_ICONS } from "./-shared/meta";
 import { ProviderStrip } from "./-shared/provider-strip";
 import { DEFAULT_PROVIDER, PROVIDERS, useProvider } from "./-shared/providers";
@@ -95,8 +98,10 @@ function Overview() {
 	if (!detail) return null;
 	const { unit } = detail;
 	const budget = unit.budget + unit.topUp;
-	const forecast = forecastOf(unit.spent, session);
-	const monthGone = session.dayOfMonth / session.daysInMonth;
+	const { cycle } = unit;
+	const forecast = forecastOf(unit.spent, cycle);
+	const cycleGone = cycle.daysGone / cycle.daysTotal;
+	const isOneTime = cycle.cadence === "one-time";
 	// This provider's requests only, like every other number on the page.
 	const onProvider = requests.filter(
 		(request) => request.provider === provider,
@@ -124,29 +129,24 @@ function Overview() {
 						<span className="font-normal text-muted-foreground">
 							{PROVIDERS[provider].label}
 						</span>
-						<HealthBadge spent={unit.spent} limit={budget} month={session} />
-						<HelpTip label={`About ${unit.name}'s month`}>
-							Day {session.dayOfMonth} of {session.daysInMonth} -{" "}
-							{formatPercent(monthGone)} of {session.monthLabel} gone,{" "}
-							{formatPercent(budget > 0 ? unit.spent / budget : 0)} of the
-							budget spent.
-						</HelpTip>
+						<HealthBadge spent={unit.spent} limit={budget} cycle={cycle} />
 					</h2>
+					<CycleChip cycle={cycle} className="self-start" />
 				</div>
 				{roots.length > 1 ? (
 					<ScopeSwitch roots={roots} activeId={unit.id} />
 				) : null}
 			</div>
 
-			<ProviderStrip session={session} totals={totals} active={provider} />
+			<ProviderStrip cycle={cycle} totals={totals} active={provider} />
 
 			<div className="grid grid-cols-1 gap-3 @xs:grid-cols-2 @3xl:grid-cols-4">
 				<StatTile
-					label="Budget this month"
+					label={isOneTime ? "Budget" : `Budget ${thisCycle(cycle.cadence)}`}
 					value={formatMoney(budget)}
 					detail={
 						unit.topUp > 0
-							? `${formatMoney(unit.budget)} monthly + ${formatMoney(unit.topUp)} top-ups`
+							? `${formatMoney(unit.budget)} ${perCycle(cycle.cadence)} + ${formatMoney(unit.topUp)} top-ups`
 							: `${formatMoney(budget - unit.allocated)} not yet allocated`
 					}
 					testId="overview-budget"
@@ -154,11 +154,11 @@ function Overview() {
 				<StatTile
 					label="Spent so far"
 					value={formatMoney(unit.spent)}
-					detail={`${formatPercent(budget > 0 ? unit.spent / budget : 0)} of the budget, ${formatPercent(monthGone)} of the month`}
+					detail={`${formatPercent(budget > 0 ? unit.spent / budget : 0)} of the budget, ${formatPercent(cycleGone)} of ${cycleNoun(cycle.cadence)} gone`}
 					testId="overview-spent"
 				/>
 				<StatTile
-					label="Forecast at month end"
+					label={`Forecast on ${formatShortDate(cycle.end)}`}
 					value={formatMoney(forecast)}
 					tone={
 						forecast > budget
@@ -201,15 +201,11 @@ function Overview() {
 
 			<div className="grid grid-cols-1 gap-4 @4xl:grid-cols-[minmax(0,1fr)_320px]">
 				<Panel
-					title="Spend this month"
-					description="Accumulated daily. The dashed line is where this pace ends the month."
+					title={`Spend ${thisCycle(cycle.cadence)}`}
+					description={`Accumulated daily from ${formatShortDate(cycle.start)}. The dashed line is where this pace ends ${cycleNoun(cycle.cadence)}.`}
 					testId="overview-spend-chart"
 				>
-					<SpendChart
-						daily={detail.daily}
-						budget={budget}
-						daysInMonth={session.daysInMonth}
-					/>
+					<SpendChart daily={detail.daily} budget={budget} cycle={cycle} />
 				</Panel>
 				<NeedsAttention
 					session={session}
@@ -218,26 +214,28 @@ function Overview() {
 				/>
 			</div>
 
-			<Breakdown session={session} detail={detail} />
+			<Breakdown detail={detail} />
 
 			<div className="grid grid-cols-1 gap-4 @3xl:grid-cols-2">
-				<Panel
-					title="Last six months"
-					description="Spend against each month's budget. This month shows the forecast, lighter."
-				>
-					<HistoryChart
-						history={detail.history}
-						current={{
-							month: detail.daily[0]?.date.slice(0, 7) ?? "",
-							spent: unit.spent,
-							forecast,
-							budget,
-						}}
-					/>
-				</Panel>
+				{detail.history.length > 0 ? (
+					<Panel
+						title={pastCycles(cycle.cadence, detail.history.length + 1)}
+						description={`Spend against each ${cycleNoun(cycle.cadence).replace("the ", "")}'s budget. ${cycle.label} shows the forecast, lighter.`}
+					>
+						<HistoryChart
+							history={detail.history}
+							current={{
+								label: cycle.label,
+								spent: unit.spent,
+								forecast,
+								budget,
+							}}
+						/>
+					</Panel>
+				) : null}
 				<Panel
 					title="Where it goes, by model"
-					description="This month so far. Long-context work on the largest model costs the most."
+					description={`${cycle.label} so far. Long-context work on the largest model costs the most.`}
 				>
 					<BarList
 						items={detail.byModel.map((entry) => ({

@@ -1,4 +1,4 @@
-import type { BudgetSession } from "@/lib/api/types/budgets";
+import type { BudgetCadence } from "@/lib/api/types/budgets";
 
 const wholeDollars = new Intl.NumberFormat("en", {
 	style: "currency",
@@ -93,12 +93,16 @@ export function formatRelative(iso: string, now: string): string {
 	return diff < 0 ? `${text} ago` : `in ${text}`;
 }
 
-/** Where the month ends at the current pace: spend per day so far, times the days in it. */
-export function forecastOf(
-	spent: number,
-	month: Pick<BudgetSession, "dayOfMonth" | "daysInMonth">,
-): number {
-	return (spent / month.dayOfMonth) * month.daysInMonth;
+/**
+ * How far into its cycle a budget is: days gone (today included) and days in it. A
+ * `BudgetCycle` is one; so is a period picked in a filter.
+ */
+export type Pace = { daysGone: number; daysTotal: number };
+
+/** Where spend ends the cycle if it keeps this pace. */
+export function forecastOf(spent: number, cycle: Pace): number {
+	if (cycle.daysGone <= 0) return 0;
+	return (spent / cycle.daysGone) * cycle.daysTotal;
 }
 
 /** How a budget is doing. Status colors carry it, always with an icon and words. */
@@ -108,28 +112,50 @@ export type Health = "healthy" | "watch" | "over";
  * Over: spent it all, or will at this pace. Watch: will end above 90%, or already above
  * the last alert threshold before 100%. Healthy otherwise.
  */
-export function healthOf(
-	spent: number,
-	limit: number,
-	month: Pick<BudgetSession, "dayOfMonth" | "daysInMonth">,
-): Health {
+export function healthOf(spent: number, limit: number, cycle: Pace): Health {
 	if (limit <= 0) return spent > 0 ? "over" : "healthy";
-	const forecast = forecastOf(spent, month) / limit;
+	const forecast = forecastOf(spent, cycle) / limit;
 	if (spent >= limit || forecast > 1) return "over";
 	if (forecast > 0.9 || spent / limit >= 0.8) return "watch";
 	return "healthy";
 }
 
-/** The day spend reaches the limit at this pace, or undefined if it won't this month. */
-export function runOutDay(
+/** The date spend reaches the limit at this pace, or undefined if it lasts the cycle. */
+export function runOutDate(
 	spent: number,
 	limit: number,
-	month: Pick<BudgetSession, "dayOfMonth" | "daysInMonth">,
-): number | undefined {
-	if (spent <= 0) return undefined;
-	const perDay = spent / month.dayOfMonth;
-	const day = Math.ceil(limit / perDay);
-	return day <= month.daysInMonth ? Math.max(day, month.dayOfMonth) : undefined;
+	cycle: Pace & { start: string },
+): string | undefined {
+	if (spent <= 0 || cycle.daysGone <= 0) return undefined;
+	const perDay = spent / cycle.daysGone;
+	const day = Math.max(Math.ceil(limit / perDay), cycle.daysGone);
+	if (day > cycle.daysTotal) return undefined;
+	const date = new Date(
+		Date.parse(`${cycle.start}T00:00:00Z`) + (day - 1) * 86_400_000,
+	);
+	return date.toISOString().slice(0, 10);
+}
+
+/** "the month", "the quarter"... what a cycle is called in a sentence. */
+export function cycleNoun(cadence: BudgetCadence): string {
+	return {
+		weekly: "the week",
+		monthly: "the month",
+		quarterly: "the quarter",
+		yearly: "the year",
+		"one-time": "the budget",
+	}[cadence];
+}
+
+/** "a month", "a quarter"... or "in total" for a one-time budget. */
+export function perCycle(cadence: BudgetCadence): string {
+	return {
+		weekly: "a week",
+		monthly: "a month",
+		quarterly: "a quarter",
+		yearly: "a year",
+		"one-time": "in total",
+	}[cadence];
 }
 
 /** "Marina Costa" -> "MC". */

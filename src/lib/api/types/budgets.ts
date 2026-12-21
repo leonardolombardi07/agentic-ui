@@ -17,8 +17,13 @@ import { z } from "zod";
  *   number of groups. Work done for a group (in its agents and sessions) is charged to
  *   the group, against the personal limit the group gives them. So a person has one
  *   allocation per unit they spend from, never one shared limit.
- * - A one-off top-up adds to the current month only; a raise changes the monthly budget
- *   from now on. Both count against the parent's headroom this month.
+ * - Every budget runs in cycles: weekly, monthly, quarterly, yearly, or once between two
+ *   dates. The cycle is set where a budget is defined (the organization, a department, a
+ *   group); a department's teams and everyone's personal limits follow it, so amounts
+ *   inside one budget always share a period. Where cycles meet (the organization and the
+ *   budgets under it), amounts are compared per month.
+ * - A one-off top-up adds to the current cycle only and ends with it; a raise changes the
+ *   budget from now on. Both count against the parent's headroom.
  */
 
 /** Where a unit sits. Groups hang off the organization, next to departments, and gather people from anywhere. */
@@ -70,6 +75,30 @@ export const LimitPolicySchema = z.enum([
 	"allow-overage",
 ]);
 
+/** How often a budget starts over. "one-time" runs once between two dates and then ends. */
+export const BudgetCadenceSchema = z.enum([
+	"weekly",
+	"monthly",
+	"quarterly",
+	"yearly",
+	"one-time",
+]);
+
+/** The cycle a budget is in today: what its amounts, pace and forecast are measured over. */
+export const BudgetCycleSchema = z.object({
+	cadence: BudgetCadenceSchema,
+	/** ISO dates, both included. */
+	start: z.string(),
+	end: z.string(),
+	/** Days gone, today included, and days in the cycle: for pace and forecasts. */
+	daysGone: z.number(),
+	daysTotal: z.number(),
+	/** Short name of this cycle: "Dec 2026", "Q4 2026", "2026", "Dec 14 - 20". */
+	label: z.string(),
+	/** Where the cycle was set, when the budget follows another's (a team its department's). */
+	setBy: z.object({ id: z.string(), name: z.string() }).nullable(),
+});
+
 /** Spend of one day. */
 export const DailySpendSchema = z.object({
 	/** ISO date, `2026-12-01`. */
@@ -77,16 +106,17 @@ export const DailySpendSchema = z.object({
 	amount: z.number(),
 });
 
-/** Total of a past month. */
-export const MonthSpendSchema = z.object({
-	/** `2026-07`. */
-	month: z.string(),
+/** Total of a past cycle (or the current one, so far). */
+export const CycleSpendSchema = z.object({
+	/** The cycle's short name, e.g. "Nov 2026" or "Q3 2026". */
+	label: z.string(),
+	start: z.string(),
 	amount: z.number(),
-	/** The budget that month. */
+	/** The budget in that cycle. */
 	budget: z.number(),
 });
 
-/** Money a unit spent per model this month. */
+/** Money a unit spent per model in its current cycle. */
 export const ModelSpendSchema = z.object({
 	model: z.string(),
 	amount: z.number(),
@@ -99,12 +129,19 @@ export const BudgetUnitSchema = z.object({
 	name: z.string(),
 	/** The department of a team; the organization for departments and groups; null for the organization. */
 	parentId: z.string().nullable(),
-	/** Monthly budget, in USD. */
+	/** Budget per cycle, in USD. */
 	budget: z.number(),
-	/** Added to this month only, by one-off top-ups. */
+	/** Added to the current cycle only, by one-off top-ups. */
 	topUp: z.number(),
-	/** Spent this month so far. */
+	/** Spent in the current cycle so far. */
 	spent: z.number(),
+	cycle: BudgetCycleSchema,
+	/**
+	 * Multiplies this unit's amounts into its parent's cycle, where cycles differ: a
+	 * quarterly group under a monthly organization counts a third of its budget there. 1
+	 * when they match or at the top.
+	 */
+	toParent: z.number(),
 	/** Sum of the children's budgets (units, or people's limits in a team or group). */
 	allocated: z.number(),
 	policy: LimitPolicySchema,
@@ -119,10 +156,12 @@ export const BudgetUnitSchema = z.object({
 export const AllocationSchema = z.object({
 	unitId: z.string(),
 	person: BudgetPersonSchema,
-	/** Monthly limit, in USD. */
+	/** Limit per cycle (the unit's), in USD. */
 	limit: z.number(),
 	topUp: z.number(),
+	/** Spent in the current cycle so far. */
 	spent: z.number(),
+	cycle: BudgetCycleSchema,
 	/** Their budget role in this unit, so the table can tag managers. */
 	isManager: z.boolean(),
 });
@@ -135,8 +174,10 @@ export const UnitDetailSchema = z.object({
 	children: z.array(BudgetUnitSchema),
 	/** People who spend from the unit. Empty for the organization and departments. */
 	allocations: z.array(AllocationSchema),
+	/** Daily spend in the current cycle so far. */
 	daily: z.array(DailySpendSchema),
-	history: z.array(MonthSpendSchema),
+	/** Past cycles, oldest first, then the current one. Empty before the first ends. */
+	history: z.array(CycleSpendSchema),
 	byModel: z.array(ModelSpendSchema),
 	managers: z.array(BudgetPersonSchema),
 });
@@ -164,7 +205,7 @@ export const RequestStageSchema = z.enum([
 /** The stages a reviewer can move a request to by hand. Decision takes an approve or deny. */
 export const MovableStageSchema = RequestStageSchema.exclude(["decision"]);
 
-/** A raise changes the monthly budget from now on; a top-up adds to this month only. */
+/** A raise changes the budget from now on; a top-up adds to the current cycle only. */
 export const RequestKindSchema = z.enum(["top-up", "raise"]);
 
 /**
@@ -253,9 +294,22 @@ export const BudgetRequestSchema = z.object({
 	isEscalated: z.boolean(),
 	/** When it escalates if still pending. Null once escalated or decided. */
 	escalatesAt: z.string().nullable(),
-	/** The subject's limit and spend this month, so it can be judged at a glance. */
+	/** The subject's limit and spend in its current cycle, so it can be judged at a glance. */
 	current: z.object({ limit: z.number(), spent: z.number() }),
-	/** The subject's daily spend this month. */
+	/** The subject's budget cycle today. */
+	cycle: BudgetCycleSchema,
+	/**
+	 * When what it asks for applies, worked out from when it was asked: a top-up is for
+	 * the cycle it was asked in, a raise is from that day on.
+	 */
+	appliesTo: z.object({
+		/** "Dec 2026 only" or "From Dec 7, 2026". */
+		label: z.string(),
+		/** ISO dates. `until` is null for a raise: it doesn't end. */
+		from: z.string(),
+		until: z.string().nullable(),
+	}),
+	/** The subject's daily spend in its current cycle. */
 	daily: z.array(DailySpendSchema),
 	events: z.array(RequestEventSchema),
 	/** Whether the acting user can decide it. */
@@ -284,6 +338,7 @@ export const RequestTargetSchema = z.object({
 	label: z.string(),
 	limit: z.number(),
 	spent: z.number(),
+	cycle: BudgetCycleSchema,
 	/** Who will get it, by name: the user should know who they are asking. */
 	approverNames: z.array(z.string()),
 });
@@ -400,9 +455,11 @@ export const BudgetSessionSchema = z.object({
 	),
 	/** The API's clock, ISO date-time. Fixed in the mock. */
 	now: z.string(),
+	/** Today, ISO date, in the organization's time zone. */
+	today: z.string(),
 	/** "December 2026". */
 	monthLabel: z.string(),
-	/** Days of the month gone, today included, and days in it: for pace and forecasts. */
+	/** Days of the calendar month gone, today included, and days in it. */
 	dayOfMonth: z.number(),
 	daysInMonth: z.number(),
 });
@@ -415,7 +472,7 @@ export const DirectoryEntrySchema = z.object({
 	managedUnitIds: z.array(z.string()),
 });
 
-/** A limit the acting user spends from, with this month's daily spend. */
+/** A limit the acting user spends from, with its daily spend this cycle. */
 export const MyAllocationSchema = AllocationSchema.extend({
 	unitName: z.string(),
 	unitKind: BudgetUnitKindSchema,
@@ -431,7 +488,9 @@ export type BudgetPerson = z.infer<typeof BudgetPersonSchema>;
 export type UnitPermissions = z.infer<typeof UnitPermissionsSchema>;
 export type LimitPolicy = z.infer<typeof LimitPolicySchema>;
 export type DailySpend = z.infer<typeof DailySpendSchema>;
-export type MonthSpend = z.infer<typeof MonthSpendSchema>;
+export type BudgetCadence = z.infer<typeof BudgetCadenceSchema>;
+export type BudgetCycle = z.infer<typeof BudgetCycleSchema>;
+export type CycleSpend = z.infer<typeof CycleSpendSchema>;
 export type ModelSpend = z.infer<typeof ModelSpendSchema>;
 export type BudgetUnit = z.infer<typeof BudgetUnitSchema>;
 export type Allocation = z.infer<typeof AllocationSchema>;
@@ -448,22 +507,24 @@ export type RequestTarget = z.infer<typeof RequestTargetSchema>;
 export type NewRequest = z.infer<typeof NewRequestSchema>;
 export type BudgetProvider = z.infer<typeof BudgetProviderSchema>;
 
-/** A budget and its spend this month on one provider, for comparing providers. */
+/** A budget and its spend this cycle on one provider, for comparing providers. */
 export type ProviderTotal = {
 	provider: BudgetProvider;
-	/** This month's budget or limit, top-ups included. */
+	/** This cycle's budget or limit, top-ups included. */
 	limit: number;
 	spent: number;
 };
-/** One person's spend in one team or group on one provider, day by day this month. */
+/** One person's spend in one team or group on one provider, day by day this year. */
 export const UsageRowSchema = z.object({
 	person: BudgetPersonSchema,
 	unitId: z.string(),
 	unitName: z.string(),
 	/** The unit and every unit above it, so filtering by a department finds its teams' people. */
 	path: z.array(z.string()),
-	/** This month's limit, top-ups included. */
+	/** Limit per cycle, top-ups included. */
 	limit: z.number(),
+	cycle: BudgetCycleSchema,
+	/** From January 1 to today, so any period can be picked. */
 	daily: z.array(DailySpendSchema),
 });
 
@@ -475,6 +536,7 @@ export const AuditActionSchema = z.enum([
 	"budget-split",
 	"limits-set",
 	"rules-set",
+	"cycle-set",
 	"manager-added",
 	"manager-removed",
 ]);

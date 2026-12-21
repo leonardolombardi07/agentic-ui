@@ -32,6 +32,12 @@ import {
 	type SortKey,
 	sortRequests,
 } from "./-requests/request-table";
+import {
+	isInPeriod,
+	PeriodFilter,
+	PeriodSearchSchema,
+	periodOf,
+} from "./-shared/period-filter";
 import { DEFAULT_PROVIDER } from "./-shared/providers";
 import { isWaitingOnMe } from "./-shared/waiting";
 
@@ -53,6 +59,8 @@ const RequestsSearchSchema = z.object({
 	level: LevelSchema.optional(),
 	/** Matches the requester, the unit or the reason. */
 	q: z.string().optional(),
+	/** When it was asked: `from` and `to`, both included. */
+	...PeriodSearchSchema.shape,
 	sort: z
 		.enum(["requester", "provider", "amount", "usage", "status", "asked"])
 		.optional(),
@@ -168,12 +176,14 @@ function Requests() {
 		search.dir ??
 		(search.sort || show !== "decided" ? FIRST_DIR[sort] : "desc");
 	// The provider switcher above filters too, but it has its own "All": not a filter to clear here.
-	const isFiltered = Boolean(search.level || search.q);
+	const period = periodOf(search);
+	const isFiltered = Boolean(search.level || search.q || period);
 	const rows = sortRequests(
 		shownBy(show, requests, session).filter(
 			(request) =>
 				(!search.provider || request.provider === search.provider) &&
 				(!search.level || request.level === search.level) &&
+				isInPeriod(request.createdAt, period) &&
 				matches(request, search.q ?? ""),
 		),
 		sort,
@@ -320,6 +330,28 @@ function Requests() {
 								))}
 							</SelectContent>
 						</Select>
+						<PeriodFilter
+							value={period}
+							presets={[
+								"7d",
+								"30d",
+								"this-month",
+								"last-month",
+								"this-quarter",
+							]}
+							today={session.today}
+							onChange={(next) =>
+								void navigate({
+									search: (prev) => ({
+										...prev,
+										from: next?.start,
+										to: next?.end,
+									}),
+									replace: true,
+								})
+							}
+							testId="requests-filter-period"
+						/>
 						{isFiltered ? (
 							<Button
 								size="sm"
@@ -330,6 +362,8 @@ function Requests() {
 											...prev,
 											level: undefined,
 											q: undefined,
+											from: undefined,
+											to: undefined,
 										}),
 									})
 								}
@@ -414,7 +448,6 @@ function Requests() {
 					<div className="@container relative min-w-0 flex-1 overflow-y-auto">
 						{search.new ? (
 							<NewRequest
-								session={session}
 								initialTargets={targets}
 								initialProvider={search.provider ?? DEFAULT_PROVIDER}
 								initialTarget={search.target ?? 0}

@@ -1,15 +1,14 @@
+import { cycleContaining } from "@/lib/api/budgets/cycles";
 import type { BudgetPerson, UsageRow } from "@/lib/api/types/budgets";
 
-/** A day range inside this month, both ends included, as "YYYY-MM-DD". */
+/** A day range, both ends included, as "YYYY-MM-DD". */
 export type Period = { from: string; to: string };
 
 /** One person's spend in the period, over every team and group in view. */
 export type PersonUsage = {
 	person: BudgetPerson;
 	spent: number;
-	/** Their monthly limits added up, top-ups included. */
-	limit: number;
-	/** The share of `limit` the period stands for: what spending at the limit's pace gives. */
+	/** What their limits allow for the period: each limit spread over its own cycle's days. */
 	periodLimit: number;
 	units: { unitId: string; unitName: string; spent: number }[];
 };
@@ -38,14 +37,26 @@ export function daysIn(period: Period): number {
 	return Math.max(1, Math.round(ms / 86_400_000) + 1);
 }
 
+/**
+ * What a limit allows over the period, at the pace its cycle sets: a $600 monthly limit
+ * gives about $20 a day, a yearly one a 365th a day. A one-time budget only counts the
+ * days it runs.
+ */
+function allowanceOf(row: UsageRow, period: Period): number {
+	const { cycle } = row;
+	const perDay = row.limit / cycle.daysTotal;
+	if (cycle.cadence !== "one-time") return perDay * daysIn(period);
+	const from = period.from > cycle.start ? period.from : cycle.start;
+	const to = period.to < cycle.end ? period.to : cycle.end;
+	return from > to ? 0 : perDay * daysIn({ from, to });
+}
+
 /** Spend per person in the period, sorted. A person in two teams is one bar with both parts. */
 export function byPerson(
 	rows: UsageRow[],
 	period: Period,
-	daysInMonth: number,
 	sort: UsageSort,
 ): PersonUsage[] {
-	const share = daysIn(period) / daysInMonth;
 	const people = new Map<string, PersonUsage>();
 	for (const row of rows) {
 		const spent = row.daily
@@ -54,13 +65,11 @@ export function byPerson(
 		const entry = people.get(row.person.id) ?? {
 			person: row.person,
 			spent: 0,
-			limit: 0,
 			periodLimit: 0,
 			units: [],
 		};
 		entry.spent += spent;
-		entry.limit += row.limit;
-		entry.periodLimit += row.limit * share;
+		entry.periodLimit += allowanceOf(row, period);
 		entry.units.push({ unitId: row.unitId, unitName: row.unitName, spent });
 		people.set(row.person.id, entry);
 	}
@@ -95,3 +104,22 @@ export function byDay(
 		.sort(([a], [b]) => a.localeCompare(b))
 		.map(([date, amount]) => ({ date, amount }));
 }
+
+/**
+ * Days added up into weeks (Monday to Sunday), for periods too long to read day by day.
+ * Each week is dated by its Monday, or the period's first day for a partial first week.
+ */
+export function byWeek(
+	days: { date: string; amount: number }[],
+): { date: string; amount: number }[] {
+	const weeks = new Map<string, number>();
+	for (const day of days) {
+		const monday = cycleContaining("weekly", day.date, null).start;
+		const key = days[0] && monday < days[0].date ? days[0].date : monday;
+		weeks.set(key, (weeks.get(key) ?? 0) + day.amount);
+	}
+	return [...weeks.entries()].map(([date, amount]) => ({ date, amount }));
+}
+
+/** Longer than this, the day columns get too thin to point at: show weeks. */
+export const MAX_DAY_COLUMNS = 62;

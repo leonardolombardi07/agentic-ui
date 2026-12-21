@@ -1,12 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import type {
+	BudgetCadence,
 	BudgetProvider,
-	BudgetSession,
 	ProviderTotal,
 } from "@/lib/api/types/budgets";
-import { formatMoney, formatPercent } from "./format";
+import { formatMoney, formatPercent, type Pace } from "./format";
 import { HealthBadge, UsageMeter } from "./meta";
+import { ProviderLogo } from "./provider-logo";
 import { PROVIDERS } from "./providers";
 
 /**
@@ -14,11 +15,12 @@ import { PROVIDERS } from "./providers";
  * on LiteLLM. Each card switches the page to that provider.
  */
 export function ProviderStrip({
-	session,
+	cycle,
 	totals,
 	active,
 }: {
-	session: BudgetSession;
+	/** What the totals are measured over: the budget's cycle, or a month for mixed ones. */
+	cycle: Pace & { cadence?: BudgetCadence };
 	totals: ProviderTotal[];
 	active: BudgetProvider;
 }) {
@@ -47,20 +49,21 @@ export function ProviderStrip({
 						data-testid={`overview-provider-${total.provider}`}
 					>
 						<span className="flex items-center justify-between gap-2">
-							<span className="text-sm font-medium">
+							<span className="flex items-center gap-2 text-sm font-medium">
+								<ProviderLogo provider={total.provider} />
 								{PROVIDERS[total.provider].label}
 							</span>
 							<HealthBadge
 								spent={total.spent}
 								limit={total.limit}
-								month={session}
+								cycle={cycle}
 							/>
 						</span>
 						<UsageMeter
 							size="sm"
 							spent={total.spent}
 							limit={total.limit}
-							month={session}
+							cycle={cycle}
 						/>
 						<span className="flex justify-between gap-2 text-xs text-muted-foreground tabular-nums">
 							<span>

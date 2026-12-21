@@ -19,23 +19,30 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { formatShortDate } from "@/lib/api/budgets/cycles";
 import {
 	createRequestMutationOptions,
 	requestTargetsQueryOptions,
 } from "@/lib/api/budgets/queries";
 import {
+	type BudgetCycle,
 	type BudgetProvider,
-	type BudgetSession,
 	NewRequestSchema,
 	type RequestKind,
 	type RequestTarget,
 } from "@/lib/api/types/budgets";
-import { forecastOf, formatMoney, formatPercent } from "../-shared/format";
+import { CycleChip } from "../-shared/cycle";
+import {
+	cycleNoun,
+	forecastOf,
+	formatMoney,
+	formatPercent,
+	perCycle,
+} from "../-shared/format";
 import { UsageMeter } from "../-shared/meta";
 import { PROVIDER_ORDER, PROVIDERS } from "../-shared/providers";
 
 type NewRequestProps = {
-	session: BudgetSession;
 	/** Where the user may ask, on the provider the page shows: loaded with the page. */
 	initialTargets: RequestTarget[];
 	initialProvider: BudgetProvider;
@@ -44,32 +51,43 @@ type NewRequestProps = {
 	onCreated: (id: string) => void;
 };
 
-const KINDS: {
+/**
+ * The two asks, in the target's own cycle: a top-up lasts until the cycle ends, a raise
+ * stays. Dates make the difference concrete ("until Dec 31" vs "from now on").
+ */
+function kindsFor(cycle: BudgetCycle): {
 	kind: RequestKind;
 	label: string;
 	description: string;
 	icon: typeof RepeatIcon;
-}[] = [
-	{
-		kind: "top-up",
-		label: "Top-up for this month",
-		description: "A one-off amount, for a peak. Gone on the 1st.",
-		icon: CalendarClockIcon,
-	},
-	{
-		kind: "raise",
-		label: "Monthly raise",
-		description: "The limit goes up from now on. For a lasting change in work.",
-		icon: RepeatIcon,
-	},
-];
+}[] {
+	const until = formatShortDate(cycle.end);
+	const isOneTime = cycle.cadence === "one-time";
+	return [
+		{
+			kind: "top-up",
+			label: `Top-up until ${until}`,
+			description: isOneTime
+				? `A one-off amount, for a peak. Ends with the budget on ${until}.`
+				: `A one-off amount for ${cycle.label}, for a peak. Gone when it resets.`,
+			icon: CalendarClockIcon,
+		},
+		{
+			kind: "raise",
+			label: isOneTime ? "Raise the total" : "Raise from now on",
+			description: isOneTime
+				? `The total goes up until ${until}. For more work than planned.`
+				: `The limit goes up ${perCycle(cycle.cadence)}, every cycle. For a lasting change in work.`,
+			icon: RepeatIcon,
+		},
+	];
+}
 
 /**
  * Asking for more. It says who will decide before sending, and suggests an amount from
  * the current pace, so the ask is grounded in numbers the approver will see too.
  */
 export function NewRequest({
-	session,
 	initialTargets,
 	initialProvider,
 	initialTarget,
@@ -93,7 +111,9 @@ export function NewRequest({
 	const shortfall = target
 		? Math.max(
 				0,
-				Math.ceil((forecastOf(target.spent, session) - target.limit) / 50) * 50,
+				Math.ceil(
+					(forecastOf(target.spent, target.cycle) - target.limit) / 50,
+				) * 50,
 			)
 		: 0;
 	const [kind, setKind] = useState<RequestKind>("top-up");
@@ -209,17 +229,24 @@ export function NewRequest({
 
 			<div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4">
 				<div className="flex items-baseline justify-between gap-3 text-sm">
-					<span className="font-medium">{target.label}</span>
+					<span className="flex flex-wrap items-center gap-2 font-medium">
+						{target.label}
+						<CycleChip cycle={target.cycle} />
+					</span>
 					<span className="text-muted-foreground tabular-nums">
 						{formatMoney(target.spent)} of {formatMoney(target.limit)} (
 						{formatPercent(target.limit > 0 ? target.spent / target.limit : 0)})
 					</span>
 				</div>
-				<UsageMeter spent={target.spent} limit={target.limit} month={session} />
+				<UsageMeter
+					spent={target.spent}
+					limit={target.limit}
+					cycle={target.cycle}
+				/>
 				<p className="text-xs text-muted-foreground">
 					{shortfall > 0
-						? `At this pace you'll need about ${formatMoney(shortfall)} more by the end of ${session.monthLabel.split(" ")[0]}.`
-						: `At this pace the limit lasts the month (${formatMoney(forecastOf(target.spent, session))} forecast).`}
+						? `At this pace you'll need about ${formatMoney(shortfall)} more by ${formatShortDate(target.cycle.end)}.`
+						: `At this pace the limit lasts ${cycleNoun(target.cycle.cadence)} (${formatMoney(forecastOf(target.spent, target.cycle))} forecast by ${formatShortDate(target.cycle.end)}).`}
 				</p>
 			</div>
 
@@ -258,7 +285,7 @@ export function NewRequest({
 			<fieldset className="flex flex-col gap-1.5">
 				<legend className="mb-1.5 text-sm font-medium">What you need</legend>
 				<div className="grid grid-cols-1 gap-2 @lg:grid-cols-2">
-					{KINDS.map((option) => {
+					{kindsFor(target.cycle).map((option) => {
 						const Icon = option.icon;
 						const isSelected = kind === option.kind;
 						return (
@@ -293,7 +320,10 @@ export function NewRequest({
 
 			<div className="flex flex-col gap-1.5">
 				<Label htmlFor={ids.amount}>
-					Amount {kind === "raise" ? "per month" : "this month"}
+					Amount{" "}
+					{kind === "raise"
+						? perCycle(target.cycle.cadence)
+						: `until ${formatShortDate(target.cycle.end)}`}
 				</Label>
 				<div className="flex flex-wrap items-center gap-2">
 					<div className="relative w-36">

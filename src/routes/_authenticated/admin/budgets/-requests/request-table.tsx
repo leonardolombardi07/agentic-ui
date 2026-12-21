@@ -14,7 +14,12 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { BudgetRequest, BudgetSession } from "@/lib/api/types/budgets";
-import { formatMoney, formatPercent, formatRelative } from "../-shared/format";
+import {
+	formatMoney,
+	formatPercent,
+	formatRelative,
+	perCycle,
+} from "../-shared/format";
 import { PersonAvatar, UNIT_KIND_ICONS, UsageMeter } from "../-shared/meta";
 import { PROVIDER_ORDER, PROVIDERS } from "../-shared/providers";
 import { isWaitingOnMe } from "../-shared/waiting";
@@ -310,7 +315,9 @@ function Row({
 						+{formatMoney(request.amount)}
 					</span>
 					<span className="text-xs text-muted-foreground">
-						{request.kind === "raise" ? "a month" : "this month"}
+						{request.kind === "raise"
+							? perCycle(request.cycle.cadence)
+							: request.appliesTo.label}
 					</span>
 				</div>
 			</td>
@@ -327,7 +334,7 @@ function Row({
 						size="sm"
 						spent={request.current.spent}
 						limit={request.current.limit}
-						month={session}
+						cycle={request.cycle}
 					/>
 				</div>
 			</td>

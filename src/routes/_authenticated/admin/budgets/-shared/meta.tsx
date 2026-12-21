@@ -16,19 +16,21 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type {
+	BudgetCadence,
 	BudgetPerson,
 	BudgetRole,
-	BudgetSession,
 	BudgetUnitKind,
 	RequestKind,
 } from "@/lib/api/types/budgets";
 import {
+	cycleNoun,
 	forecastOf,
 	formatMoney,
 	formatPercent,
 	type Health,
 	healthOf,
 	initialsOf,
+	type Pace,
 } from "./format";
 import { HelpTip } from "./help-tip";
 
@@ -55,8 +57,8 @@ export const ROLE_LABELS: Record<BudgetRole, string> = {
 };
 
 export const REQUEST_KIND_LABELS: Record<RequestKind, string> = {
-	"top-up": "Top-up for this month",
-	raise: "Monthly raise",
+	"top-up": "Top-up",
+	raise: "Raise",
 };
 
 const HEALTH: Record<
@@ -83,23 +85,21 @@ const HEALTH: Record<
 	},
 };
 
-type Month = Pick<BudgetSession, "dayOfMonth" | "daysInMonth">;
-
 /** A budget's state in a word and an icon, never color alone. The tooltip says why. */
 export function HealthBadge({
 	spent,
 	limit,
-	month,
+	cycle,
 	className,
 }: {
 	spent: number;
 	limit: number;
-	month: Month;
+	cycle: Pace & { cadence?: BudgetCadence };
 	className?: string;
 }) {
-	const health = healthOf(spent, limit, month);
+	const health = healthOf(spent, limit, cycle);
 	const { label, icon: Icon, className: tone } = HEALTH[health];
-	const forecast = forecastOf(spent, month);
+	const forecast = forecastOf(spent, cycle);
 	return (
 		<Tooltip>
 			<TooltipTrigger
@@ -119,37 +119,37 @@ export function HealthBadge({
 				{label}
 			</TooltipTrigger>
 			<TooltipContent className="max-w-64">
-				{formatMoney(spent)} of {formatMoney(limit)} spent. At this pace the
-				month ends at {formatMoney(forecast)} (
-				{formatPercent(limit > 0 ? forecast / limit : 0)}).
+				{formatMoney(spent)} of {formatMoney(limit)} spent. At this pace{" "}
+				{cycleNoun(cycle.cadence ?? "monthly")} ends at {formatMoney(forecast)}{" "}
+				({formatPercent(limit > 0 ? forecast / limit : 0)}).
 			</TooltipContent>
 		</Tooltip>
 	);
 }
 
 /**
- * Spent so far as a filled bar, the month-end forecast as a lighter extension, and alert
+ * Spent so far as a filled bar, the forecast at the cycle's end as a lighter extension, and alert
  * thresholds as ticks. The fill takes the status color only when it needs attention.
  */
 export function UsageMeter({
 	spent,
 	limit,
-	month,
+	cycle,
 	thresholds = [],
 	size = "default",
 	className,
 }: {
 	spent: number;
 	limit: number;
-	month: Month;
+	cycle: Pace;
 	thresholds?: number[];
 	size?: "sm" | "default";
 	className?: string;
 }) {
-	const health = healthOf(spent, limit, month);
+	const health = healthOf(spent, limit, cycle);
 	const ratio = limit > 0 ? Math.min(spent / limit, 1) : 1;
 	const forecastRatio =
-		limit > 0 ? Math.min(forecastOf(spent, month) / limit, 1) : 1;
+		limit > 0 ? Math.min(forecastOf(spent, cycle) / limit, 1) : 1;
 	return (
 		<div
 			className={cn(

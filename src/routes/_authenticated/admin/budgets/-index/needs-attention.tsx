@@ -52,8 +52,8 @@ export function NeedsAttention({
 			return {
 				unit,
 				limit,
-				health: healthOf(unit.spent, limit, session),
-				ratio: limit > 0 ? forecastOf(unit.spent, session) / limit : 0,
+				health: healthOf(unit.spent, limit, unit.cycle),
+				ratio: limit > 0 ? forecastOf(unit.spent, unit.cycle) / limit : 0,
 			};
 		})
 		.filter((entry) => entry.health !== "healthy")

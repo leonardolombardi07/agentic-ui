@@ -11,9 +11,16 @@ import { formatDay, formatMoney, formatMoneyCompact } from "../-shared/format";
  */
 export function DailyColumns({
 	days,
+	step = "day",
 }: {
 	days: { date: string; amount: number }[];
+	/** Each column a day, or a week dated by its first day. */
+	step?: "day" | "week";
 }) {
+	function labelOf(date: string): string {
+		const day = formatDay(`${date}T00:00:00Z`);
+		return step === "week" ? `Week of ${day}` : day;
+	}
 	const max = Math.max(...days.map((day) => day.amount), 1);
 	const peak = days.reduce<(typeof days)[number] | undefined>(
 		(best, day) => (!best || day.amount > best.amount ? day : best),
@@ -31,7 +38,7 @@ export function DailyColumns({
 									// biome-ignore lint/a11y/noNoninteractiveTabindex: the tooltip holds the day's value
 									tabIndex={0}
 									role="img"
-									aria-label={`${formatDay(`${day.date}T00:00:00Z`)}: ${formatMoney(day.amount)}`}
+									aria-label={`${labelOf(day.date)}: ${formatMoney(day.amount)}`}
 									className="group flex h-full min-w-0 flex-1 items-end outline-none"
 								/>
 							}
@@ -42,7 +49,7 @@ export function DailyColumns({
 							/>
 						</TooltipTrigger>
 						<TooltipContent>
-							{formatDay(`${day.date}T00:00:00Z`)}: {formatMoney(day.amount)}
+							{labelOf(day.date)}: {formatMoney(day.amount)}
 						</TooltipContent>
 					</Tooltip>
 				))}
@@ -51,7 +58,8 @@ export function DailyColumns({
 				<span>{days[0] ? formatDay(`${days[0].date}T00:00:00Z`) : ""}</span>
 				{peak ? (
 					<span>
-						Peak {formatMoneyCompact(peak.amount)} on{" "}
+						Peak {formatMoneyCompact(peak.amount)}{" "}
+						{step === "week" ? "in the week of" : "on"}{" "}
 						{formatDay(`${peak.date}T00:00:00Z`)}
 					</span>
 				) : null}

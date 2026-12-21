@@ -165,7 +165,7 @@ function DecisionPopover({
 						placeholder={
 							isApprove
 								? "e.g. Go ahead. Let's review the limit in January."
-								: "e.g. Not this month: the team budget is spoken for."
+								: "e.g. Not this cycle: the team budget is spoken for."
 						}
 						data-testid="request-quick-note"
 					/>

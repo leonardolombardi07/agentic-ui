@@ -15,7 +15,7 @@ export type SplitItem = {
 	id: string;
 	/** Shown inside the segment when it fits; short (a first name, a team). */
 	label: string;
-	/** This month's amount, top-ups included, as drafted. */
+	/** This cycle's amount, top-ups included, as drafted. */
 	value: number;
 	/** The least it can go down to, e.g. what it already gave to its own children. */
 	min: number;

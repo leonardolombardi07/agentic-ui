@@ -105,12 +105,6 @@ export function PersonBars({ people }: { people: PersonUsage[] }) {
 											{formatMoney(usage.periodLimit)}
 										</span>
 									</span>
-									<span className="flex justify-between gap-6">
-										<span>Monthly limit</span>
-										<span className="tabular-nums">
-											{formatMoney(usage.limit)}
-										</span>
-									</span>
 								</TooltipContent>
 							</Tooltip>
 						</li>
