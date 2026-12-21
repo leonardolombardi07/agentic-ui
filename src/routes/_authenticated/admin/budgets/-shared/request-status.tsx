@@ -8,8 +8,8 @@ import {
 	UserRoundSearchIcon,
 } from "lucide-react";
 import type { BudgetRequest, BudgetSession } from "@/lib/api/types/budgets";
-import { formatMoney, formatRelative } from "../-shared/format";
-import { STAGES } from "./stages";
+import { formatMoney, formatRelative } from "./format";
+import { STAGES } from "./request-stages";
 
 /**
  * Where a request stands, in words and an icon: its stage while pending (with who it is

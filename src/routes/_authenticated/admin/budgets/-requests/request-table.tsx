@@ -22,10 +22,10 @@ import {
 } from "../-shared/format";
 import { PersonAvatar, UNIT_KIND_ICONS, UsageMeter } from "../-shared/meta";
 import { PROVIDER_ORDER, PROVIDERS } from "../-shared/providers";
+import { STAGE_ORDER } from "../-shared/request-stages";
+import { StatusLine } from "../-shared/request-status";
 import { isWaitingOnMe } from "../-shared/waiting";
 import { QuickDecision } from "./quick-decision";
-import { StatusLine } from "./request-list";
-import { STAGE_ORDER } from "./stages";
 
 export type SortKey =
 	| "requester"

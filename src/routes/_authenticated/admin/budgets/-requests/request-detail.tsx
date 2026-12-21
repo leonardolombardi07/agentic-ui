@@ -52,8 +52,8 @@ import {
 	UsageMeter,
 } from "../-shared/meta";
 import { PROVIDERS } from "../-shared/providers";
+import { StatusLine } from "../-shared/request-status";
 import { DecisionBox, ImpactChain } from "./decision";
-import { StatusLine } from "./request-list";
 import { LineManagerSection, StageTrack } from "./review-stage";
 
 type RequestDetailProps = {

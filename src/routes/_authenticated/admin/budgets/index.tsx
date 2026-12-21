@@ -16,6 +16,7 @@ import type { BudgetUnit } from "@/lib/api/types/budgets";
 import { seo } from "@/lib/seo";
 import { Breakdown } from "./-index/breakdown";
 import { NeedsAttention } from "./-index/needs-attention";
+import { RecentRequests } from "./-index/recent-requests";
 import { BarList, HistoryChart, SpendChart } from "./-shared/charts";
 import { CycleChip, pastCycles, thisCycle } from "./-shared/cycle";
 import {
@@ -205,6 +206,13 @@ function Overview() {
 					/>
 				</Link>
 			</div>
+
+			<RecentRequests
+				session={session}
+				requests={onProvider}
+				providerParam={providerParam(providers)}
+				showsProvider={providers.length > 1}
+			/>
 
 			<div className="grid grid-cols-1 gap-4 @4xl:grid-cols-[minmax(0,1fr)_320px]">
 				<Panel

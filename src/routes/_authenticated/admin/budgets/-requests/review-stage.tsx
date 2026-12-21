@@ -17,7 +17,7 @@ import {
 } from "@/lib/api/budgets/queries";
 import type { BudgetRequest, BudgetSession } from "@/lib/api/types/budgets";
 import { PersonAvatar } from "../-shared/meta";
-import { STAGE_ORDER, STAGES, whyNotTo } from "./stages";
+import { STAGE_ORDER, STAGES, whyNotTo } from "../-shared/request-stages";
 
 /** The four stages as steps, so anyone (the requester too) sees how far it got. */
 export function StageTrack({ request }: { request: BudgetRequest }) {

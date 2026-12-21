@@ -14,9 +14,13 @@ import {
 	myBudgetQueryOptions,
 	myProvidersQueryOptions,
 } from "@/lib/api/budgets/queries";
-import type { MyAllocation } from "@/lib/api/types/budgets";
+import type {
+	BudgetProvider,
+	BudgetRequest,
+	MyAllocation,
+} from "@/lib/api/types/budgets";
 import { seo } from "@/lib/seo";
-import { StatusLine } from "./-requests/request-list";
+import { QuickAsk } from "./-mine/quick-ask";
 import { DailySparkline } from "./-shared/charts";
 import { CycleChip } from "./-shared/cycle";
 import {
@@ -43,6 +47,7 @@ import {
 	providersOf,
 	useProviders,
 } from "./-shared/providers";
+import { StatusLine } from "./-shared/request-status";
 
 export const Route = createFileRoute("/_authenticated/admin/budgets/mine")({
 	loaderDeps: ({ search }) => ({
@@ -129,6 +134,15 @@ function Mine() {
 							key={allocation.unitId}
 							allocation={allocation}
 							targetIndex={index}
+							providers={providers}
+							now={session.now}
+							pending={mine.find(
+								(request) =>
+									request.status === "pending" &&
+									request.subject.type === "person" &&
+									request.subject.unitId === allocation.unitId &&
+									providers.includes(request.provider),
+							)}
 						/>
 					))}
 				</div>
@@ -194,10 +208,17 @@ function Mine() {
 function AllocationCard({
 	allocation,
 	targetIndex,
+	providers,
+	now,
+	pending,
 }: {
 	allocation: MyAllocation;
 	/** Its position in the request form's list, to preselect it. */
 	targetIndex: number;
+	providers: BudgetProvider[];
+	now: string;
+	/** The user's open request for it, if any: asking twice would only add noise. */
+	pending: BudgetRequest | undefined;
 }) {
 	const limit = allocation.limit + allocation.topUp;
 	const left = Math.max(0, limit - allocation.spent);
@@ -278,22 +299,26 @@ function AllocationCard({
 				</span>
 			</div>
 
-			<Link
-				to="/admin/budgets/requests"
-				search={(prev) => ({
-					new: true,
-					target: targetIndex,
-					provider: prev.provider ?? DEFAULT_PROVIDER,
-				})}
-				className={buttonVariants({
-					variant: "outline",
-					className: "self-start",
-				})}
-				data-testid="my-allocation-ask"
-			>
-				<PlusIcon />
-				Ask for more here
-			</Link>
+			<QuickAsk
+				allocation={allocation}
+				providers={providers}
+				now={now}
+				pending={pending}
+			/>
+			{pending ? null : (
+				<Link
+					to="/admin/budgets/requests"
+					search={{
+						new: true,
+						target: targetIndex,
+						provider: providers[0] ?? DEFAULT_PROVIDER,
+					}}
+					className="self-start rounded-sm text-xs text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-1 focus-visible:ring-ring"
+					data-testid="my-allocation-ask"
+				>
+					More options in the full request form
+				</Link>
+			)}
 		</section>
 	);
 }
