@@ -16,7 +16,7 @@ import type {
 } from "@/lib/api/types/budgets";
 import { seo } from "@/lib/seo";
 import { PeoplePanel } from "./-allocation/people-panel";
-import { RulesPanel } from "./-allocation/rules-panel";
+import { ProviderTabs } from "./-allocation/provider-tabs";
 import { SplitPanel } from "./-allocation/split-panel";
 import { UnitHeader } from "./-allocation/unit-header";
 import { UnitTree } from "./-allocation/unit-tree";
@@ -49,7 +49,8 @@ export const Route = createFileRoute(
 	validateSearch: AllocationSearchSchema,
 	loaderDeps: ({ search }) => ({
 		unit: search.unit,
-		providers: providersOf(search.provider) ?? [DEFAULT_PROVIDER],
+		// One provider at a time: each is a budget of its own.
+		providers: (providersOf(search.provider) ?? [DEFAULT_PROVIDER]).slice(0, 1),
 	}),
 	loader: async ({ context: { queryClient }, deps }) => {
 		const units = await queryClient.ensureQueryData(
@@ -66,8 +67,7 @@ export const Route = createFileRoute(
 	head: () => ({
 		meta: seo({
 			title: "Budget allocation",
-			description:
-				"Split AI budgets between departments, teams, groups and people.",
+			description: "Split AI budgets between departments, teams and people.",
 		}),
 	}),
 	component: Allocation,
@@ -75,7 +75,8 @@ export const Route = createFileRoute(
 
 /**
  * Where budgets are defined: the units the user manages on the left, and the selected
- * one on the right, with its split between children or people, its rules and its spend.
+ * one on the right, with its split between children or people and its spend. One
+ * provider at a time: each provider is a budget of its own.
  */
 function Allocation() {
 	const search = Route.useSearch();
@@ -139,11 +140,16 @@ function UnitBody({
 }) {
 	const { unit } = detail;
 	const limit = unit.budget + unit.topUp;
-	const hasPeople = unit.kind === "team" || unit.kind === "group";
+	// A team's people, or a department's while it has no teams (or some are still in it).
+	const hasPeople =
+		unit.kind === "team" ||
+		(unit.kind === "department" &&
+			(detail.children.length === 0 || detail.allocations.length > 0));
 	const { cycle } = unit;
 
 	return (
 		<div className="mx-auto flex max-w-6xl flex-col gap-5 p-6">
+			<ProviderTabs unit={unit} />
 			<UnitHeader detail={detail} session={session} />
 
 			<Panel
@@ -182,15 +188,13 @@ function UnitBody({
 				>
 					<BarList
 						items={detail.byModel.map((entry) => ({
-							id: entry.model,
+							id: `${entry.provider}:${entry.model}`,
 							label: entry.model,
 							value: entry.amount,
 						}))}
 					/>
 				</Panel>
 			</div>
-
-			<RulesPanel unit={unit} />
 		</div>
 	);
 }

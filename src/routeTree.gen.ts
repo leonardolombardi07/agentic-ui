@@ -33,6 +33,7 @@ import { Route as AuthenticatedAdminBudgetsMineRouteImport } from './routes/_aut
 import { Route as AuthenticatedAdminBudgetsNotificationsRouteImport } from './routes/_authenticated/admin/budgets/notifications'
 import { Route as AuthenticatedAdminBudgetsRequestsRouteImport } from './routes/_authenticated/admin/budgets/requests'
 import { Route as AuthenticatedAdminBudgetsUsageRouteImport } from './routes/_authenticated/admin/budgets/usage'
+import { Route as AuthenticatedAdminBudgetsUsersRouteImport } from './routes/_authenticated/admin/budgets/users'
 import { Route as AuthenticatedAdminKnowledgeBaseIndexRouteImport } from './routes/_authenticated/admin/knowledge-base/index'
 import { Route as AuthenticatedAdminKnowledgeBaseHowToUseRouteImport } from './routes/_authenticated/admin/knowledge-base/how-to-use'
 import { Route as AuthenticatedAgentsAgentIdIndexRouteImport } from './routes/_authenticated/agents/$agentId/index'
@@ -182,6 +183,12 @@ const AuthenticatedAdminBudgetsUsageRoute =
     path: '/usage',
     getParentRoute: () => AuthenticatedAdminBudgetsRouteRoute,
   } as any)
+const AuthenticatedAdminBudgetsUsersRoute =
+  AuthenticatedAdminBudgetsUsersRouteImport.update({
+    id: '/users',
+    path: '/users',
+    getParentRoute: () => AuthenticatedAdminBudgetsRouteRoute,
+  } as any)
 const AuthenticatedAdminKnowledgeBaseIndexRoute =
   AuthenticatedAdminKnowledgeBaseIndexRouteImport.update({
     id: '/knowledge-base/',
@@ -265,6 +272,7 @@ export interface FileRoutesByFullPath {
   '/admin/budgets/notifications': typeof AuthenticatedAdminBudgetsNotificationsRoute
   '/admin/budgets/requests': typeof AuthenticatedAdminBudgetsRequestsRoute
   '/admin/budgets/usage': typeof AuthenticatedAdminBudgetsUsageRoute
+  '/admin/budgets/users': typeof AuthenticatedAdminBudgetsUsersRoute
   '/admin/knowledge-base/how-to-use': typeof AuthenticatedAdminKnowledgeBaseHowToUseRoute
   '/admin/budgets/': typeof AuthenticatedAdminBudgetsIndexRoute
   '/admin/knowledge-base/': typeof AuthenticatedAdminKnowledgeBaseIndexRoute
@@ -297,6 +305,7 @@ export interface FileRoutesByTo {
   '/admin/budgets/notifications': typeof AuthenticatedAdminBudgetsNotificationsRoute
   '/admin/budgets/requests': typeof AuthenticatedAdminBudgetsRequestsRoute
   '/admin/budgets/usage': typeof AuthenticatedAdminBudgetsUsageRoute
+  '/admin/budgets/users': typeof AuthenticatedAdminBudgetsUsersRoute
   '/admin/knowledge-base/how-to-use': typeof AuthenticatedAdminKnowledgeBaseHowToUseRoute
   '/admin/budgets': typeof AuthenticatedAdminBudgetsIndexRoute
   '/admin/knowledge-base': typeof AuthenticatedAdminKnowledgeBaseIndexRoute
@@ -334,6 +343,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/budgets/notifications': typeof AuthenticatedAdminBudgetsNotificationsRoute
   '/_authenticated/admin/budgets/requests': typeof AuthenticatedAdminBudgetsRequestsRoute
   '/_authenticated/admin/budgets/usage': typeof AuthenticatedAdminBudgetsUsageRoute
+  '/_authenticated/admin/budgets/users': typeof AuthenticatedAdminBudgetsUsersRoute
   '/_authenticated/admin/knowledge-base/how-to-use': typeof AuthenticatedAdminKnowledgeBaseHowToUseRoute
   '/_authenticated/admin/budgets/': typeof AuthenticatedAdminBudgetsIndexRoute
   '/_authenticated/admin/knowledge-base/': typeof AuthenticatedAdminKnowledgeBaseIndexRoute
@@ -371,6 +381,7 @@ export interface FileRouteTypes {
     | '/admin/budgets/notifications'
     | '/admin/budgets/requests'
     | '/admin/budgets/usage'
+    | '/admin/budgets/users'
     | '/admin/knowledge-base/how-to-use'
     | '/admin/budgets/'
     | '/admin/knowledge-base/'
@@ -403,6 +414,7 @@ export interface FileRouteTypes {
     | '/admin/budgets/notifications'
     | '/admin/budgets/requests'
     | '/admin/budgets/usage'
+    | '/admin/budgets/users'
     | '/admin/knowledge-base/how-to-use'
     | '/admin/budgets'
     | '/admin/knowledge-base'
@@ -439,6 +451,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/budgets/notifications'
     | '/_authenticated/admin/budgets/requests'
     | '/_authenticated/admin/budgets/usage'
+    | '/_authenticated/admin/budgets/users'
     | '/_authenticated/admin/knowledge-base/how-to-use'
     | '/_authenticated/admin/budgets/'
     | '/_authenticated/admin/knowledge-base/'
@@ -629,6 +642,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminBudgetsUsageRouteImport
       parentRoute: typeof AuthenticatedAdminBudgetsRouteRoute
     }
+    '/_authenticated/admin/budgets/users': {
+      id: '/_authenticated/admin/budgets/users'
+      path: '/users'
+      fullPath: '/admin/budgets/users'
+      preLoaderRoute: typeof AuthenticatedAdminBudgetsUsersRouteImport
+      parentRoute: typeof AuthenticatedAdminBudgetsRouteRoute
+    }
     '/_authenticated/admin/knowledge-base/': {
       id: '/_authenticated/admin/knowledge-base/'
       path: '/knowledge-base'
@@ -710,6 +730,7 @@ interface AuthenticatedAdminBudgetsRouteRouteChildren {
   AuthenticatedAdminBudgetsNotificationsRoute: typeof AuthenticatedAdminBudgetsNotificationsRoute
   AuthenticatedAdminBudgetsRequestsRoute: typeof AuthenticatedAdminBudgetsRequestsRoute
   AuthenticatedAdminBudgetsUsageRoute: typeof AuthenticatedAdminBudgetsUsageRoute
+  AuthenticatedAdminBudgetsUsersRoute: typeof AuthenticatedAdminBudgetsUsersRoute
   AuthenticatedAdminBudgetsIndexRoute: typeof AuthenticatedAdminBudgetsIndexRoute
 }
 
@@ -726,6 +747,7 @@ const AuthenticatedAdminBudgetsRouteRouteChildren: AuthenticatedAdminBudgetsRout
     AuthenticatedAdminBudgetsRequestsRoute:
       AuthenticatedAdminBudgetsRequestsRoute,
     AuthenticatedAdminBudgetsUsageRoute: AuthenticatedAdminBudgetsUsageRoute,
+    AuthenticatedAdminBudgetsUsersRoute: AuthenticatedAdminBudgetsUsersRoute,
     AuthenticatedAdminBudgetsIndexRoute: AuthenticatedAdminBudgetsIndexRoute,
   }
 

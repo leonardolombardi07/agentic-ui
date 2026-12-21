@@ -4,7 +4,6 @@ import {
 	CircleAlertIcon,
 	CircleCheckIcon,
 	GlobeIcon,
-	HandshakeIcon,
 	type LucideIcon,
 	TriangleAlertIcon,
 	UsersIcon,
@@ -38,22 +37,19 @@ export const UNIT_KIND_ICONS: Record<BudgetUnitKind, LucideIcon> = {
 	organization: GlobeIcon,
 	department: Building2Icon,
 	team: UsersIcon,
-	group: HandshakeIcon,
 };
 
 export const UNIT_KIND_LABELS: Record<BudgetUnitKind, string> = {
 	organization: "Organization",
 	department: "Department",
 	team: "Team",
-	group: "Group",
 };
 
 export const ROLE_LABELS: Record<BudgetRole, string> = {
 	admin: "Admin",
-	"department-manager": "Department budget manager",
 	"department-head": "Department head",
-	"team-manager": "Team budget manager",
-	"group-manager": "Group budget manager",
+	"department-manager": "Department manager",
+	"team-manager": "Team manager",
 	member: "Member",
 };
 

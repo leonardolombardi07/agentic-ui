@@ -1,13 +1,13 @@
 import { cn } from "cn";
-import {
-	ArrowDownIcon,
-	ArrowUpIcon,
-	LockIcon,
-	UserPlusIcon,
-	XIcon,
-} from "lucide-react";
+import { ChevronDownIcon, LockIcon, UserPlusIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import {
 	Popover,
@@ -43,7 +43,7 @@ type UnitCardProps = {
 	isPending: boolean;
 	onAssign: (unit: BudgetUnit, userId: string, role?: ManagerRole) => void;
 	onRemove: (unit: BudgetUnit, person: BudgetPerson) => void;
-	/** Makes a department's manager its head, or back. */
+	/** Makes a department's manager its head, or its head a manager. */
 	onSetRole: (
 		unit: BudgetUnit,
 		person: BudgetPerson,
@@ -56,12 +56,9 @@ type UnitCardProps = {
 /** Who assigns a unit's managers, for the tooltip of a card the user can't change. */
 function whoAssigns(unit: BudgetUnit, parent: BudgetUnit | undefined): string {
 	if (unit.kind === "team") {
-		return `Admins and ${parent?.name ?? "the department"}'s managers assign ${unit.name}'s managers.`;
+		return `Admins and ${parent?.name ?? "the department"}'s heads assign ${unit.name}'s managers.`;
 	}
-	if (unit.kind === "group") {
-		return `Admins and ${unit.name}'s managers assign its managers.`;
-	}
-	return `Only admins assign ${unit.name}'s managers.`;
+	return `Admins and ${unit.name}'s heads assign its heads and managers.`;
 }
 
 /**
@@ -148,9 +145,7 @@ export function UnitCard({
 				{managers.length === 0 ? (
 					<li className="px-1.5 text-xs text-muted-foreground">
 						{canManage
-							? unit.kind === "group"
-								? "No manager yet: requests go to admins. Drop someone here."
-								: "No manager yet: requests go up a level. Drop someone here."
+							? "No manager yet: requests go up a level. Drop someone here."
 							: "No manager: requests go up a level."}
 					</li>
 				) : (
@@ -169,70 +164,28 @@ export function UnitCard({
 							>
 								<PersonAvatar person={person} size="sm" />
 								<span className="text-sm">{person.name}</span>
-								{isHead ? (
-									<Tooltip>
-										<TooltipTrigger
-											render={
-												<span className="rounded-full bg-card px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground" />
-											}
-										>
-											Head
-										</TooltipTrigger>
-										<TooltipContent className="max-w-64">
-											Runs {unit.name}'s budget and decides its requests, but
-											doesn't assign its teams' managers.
-										</TooltipContent>
-									</Tooltip>
-								) : null}
-								{canManage && hasHeads ? (
-									<Tooltip>
-										<TooltipTrigger
-											render={
-												<Button
-													variant="ghost"
-													size="icon-xs"
-													aria-label={
-														isHead
-															? `Make ${person.name} a budget manager of ${unit.name}`
-															: `Make ${person.name} head of ${unit.name}`
-													}
-													disabled={isPending}
-													onClick={() =>
-														onSetRole(unit, person, isHead ? "manager" : "head")
-													}
-													data-testid="managers-chip-role"
-												/>
-											}
-										>
-											{isHead ? <ArrowUpIcon /> : <ArrowDownIcon />}
-										</TooltipTrigger>
-										<TooltipContent className="max-w-64">
-											{isHead
-												? "Make budget manager: can also assign the teams' managers"
-												: "Make head: keeps the budget, stops assigning managers"}
-										</TooltipContent>
-									</Tooltip>
+								{hasHeads ? (
+									<span
+										className={cn(
+											"rounded-full px-1.5 py-0.5 text-[11px] font-medium",
+											isHead
+												? "bg-brand-soft text-brand-text"
+												: "bg-card text-muted-foreground",
+										)}
+									>
+										{isHead ? "Head" : "Manager"}
+									</span>
 								) : null}
 								{canManage ? (
-									<Tooltip>
-										<TooltipTrigger
-											render={
-												<Button
-													variant="ghost"
-													size="icon-xs"
-													aria-label={`Remove ${person.name} as manager of ${unit.name}`}
-													disabled={isPending}
-													onClick={() => onRemove(unit, person)}
-													data-testid="managers-chip-remove"
-												/>
-											}
-										>
-											<XIcon />
-										</TooltipTrigger>
-										<TooltipContent>
-											{isHead ? "Remove as head" : "Remove as manager"}
-										</TooltipContent>
-									</Tooltip>
+									<ChipActions
+										unit={unit}
+										person={person}
+										isHead={isHead}
+										isOnlyHead={isHead && unit.headIds.length === 1}
+										isPending={isPending}
+										onSetRole={(role) => onSetRole(unit, person, role)}
+										onRemove={() => onRemove(unit, person)}
+									/>
 								) : null}
 							</li>
 						);
@@ -282,25 +235,19 @@ function AddManager({
 				}
 			}}
 		>
-			<Tooltip>
-				<TooltipTrigger
-					render={
-						<PopoverTrigger
-							render={
-								<Button
-									variant="ghost"
-									size="icon-sm"
-									aria-label={`Add a manager to ${unit.name}`}
-									data-testid="managers-unit-add"
-								/>
-							}
-						/>
-					}
-				>
-					<UserPlusIcon />
-				</TooltipTrigger>
-				<TooltipContent>Add manager</TooltipContent>
-			</Tooltip>
+			<PopoverTrigger
+				render={
+					<Button
+						variant="outline"
+						size="sm"
+						aria-label={`Add a head or manager to ${unit.name}`}
+						data-testid="managers-unit-add"
+					/>
+				}
+			>
+				<UserPlusIcon />
+				Add
+			</PopoverTrigger>
 			<PopoverContent align="end" className="flex w-72 flex-col gap-2">
 				<PopoverTitle>
 					{role === "head" ? "Head" : "Manager"} of {unit.name}
@@ -357,15 +304,93 @@ function AddManager({
 const ROLE_CHOICES: { value: ManagerRole; label: string; hint: string }[] = [
 	{
 		value: "manager",
-		label: "Budget manager",
-		hint: "Runs the budget and assigns its teams' managers",
+		label: "Manager",
+		hint: "Runs the budget, assigns no managers",
 	},
 	{
 		value: "head",
 		label: "Head",
-		hint: "Runs the budget, assigns no managers",
+		hint: "Runs the budget and assigns its managers",
 	},
 ];
+
+/**
+ * What can be done to one manager, in words rather than icons: a labelled "Change" button
+ * with a short menu. The last head of a department can't be removed or made a manager,
+ * and the menu says why instead of hiding the option.
+ */
+function ChipActions({
+	unit,
+	person,
+	isHead,
+	isOnlyHead,
+	isPending,
+	onSetRole,
+	onRemove,
+}: {
+	unit: BudgetUnit;
+	person: BudgetPerson;
+	isHead: boolean;
+	isOnlyHead: boolean;
+	isPending: boolean;
+	onSetRole: (role: ManagerRole) => void;
+	onRemove: () => void;
+}) {
+	const firstName = person.name.split(" ")[0] ?? person.name;
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				render={
+					<Button
+						variant="outline"
+						size="xs"
+						className="h-6 rounded-full px-2"
+						disabled={isPending}
+						aria-label={`Change ${person.name}'s role in ${unit.name}`}
+						data-testid="managers-chip-actions"
+					/>
+				}
+			>
+				Change
+				<ChevronDownIcon />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end" className="w-64">
+				{unit.kind === "department" ? (
+					isHead ? (
+						<DropdownMenuItem
+							disabled={isOnlyHead}
+							onClick={() => onSetRole("manager")}
+							data-testid="managers-chip-make-manager"
+						>
+							Make {firstName} a manager
+						</DropdownMenuItem>
+					) : (
+						<DropdownMenuItem
+							onClick={() => onSetRole("head")}
+							data-testid="managers-chip-make-head"
+						>
+							Make {firstName} a head
+						</DropdownMenuItem>
+					)
+				) : null}
+				<DropdownMenuItem
+					variant="destructive"
+					disabled={isOnlyHead}
+					onClick={onRemove}
+					data-testid="managers-chip-remove"
+				>
+					Remove {firstName} from {unit.name}
+				</DropdownMenuItem>
+				{isOnlyHead ? (
+					<p className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">
+						{firstName} is {unit.name}'s only head. Make someone else head
+						first: every department needs one.
+					</p>
+				) : null}
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
 
 /** In a department: whether the person picked next manages it or heads it. */
 function RoleChoice({

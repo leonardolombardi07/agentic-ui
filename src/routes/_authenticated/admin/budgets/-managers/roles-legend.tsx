@@ -1,7 +1,6 @@
 import { cn } from "cn";
 import {
 	Building2Icon,
-	HandshakeIcon,
 	IdCardIcon,
 	LandmarkIcon,
 	type LucideIcon,
@@ -29,27 +28,27 @@ const ROLES: RoleSummary[] = [
 		role: "admin",
 		icon: ShieldIcon,
 		can: [
-			"Define department, team and group budgets",
+			"Define department and team budgets",
 			"Assign every budget manager",
 			"Decide every request",
-		],
-	},
-	{
-		role: "department-manager",
-		icon: Building2Icon,
-		can: [
-			"Split the department's budget between its teams",
-			"Assign the teams' budget managers",
-			"Decide requests from its teams and their people",
 		],
 	},
 	{
 		role: "department-head",
 		icon: LandmarkIcon,
 		can: [
-			"Split the department's budget between its teams",
-			"Decide requests from its teams and their people",
-			"Doesn't assign managers: that stays with admins and department managers",
+			"Split the department's budget, or set its people's limits",
+			"Assign the department's heads and managers, and its teams' managers",
+			"Decide requests from the department and its people",
+		],
+	},
+	{
+		role: "department-manager",
+		icon: Building2Icon,
+		can: [
+			"Split the department's budget, or set its people's limits",
+			"Decide requests from the department and its people",
+			"Doesn't assign managers: that is the head's",
 		],
 	},
 	{
@@ -58,15 +57,6 @@ const ROLES: RoleSummary[] = [
 		can: [
 			"Set personal limits in the team",
 			"Decide requests from the team's people",
-		],
-	},
-	{
-		role: "group-manager",
-		icon: HandshakeIcon,
-		can: [
-			"Set personal limits in the group",
-			"Assign the group's other budget managers",
-			"Decide requests from the group's people",
 		],
 	},
 ];
@@ -116,7 +106,7 @@ export function RolesLegend({ id, role }: { id: string; role: BudgetRole }) {
 		<section
 			id={id}
 			aria-label="What budget managers can do"
-			className="grid grid-cols-1 gap-2 @2xl:grid-cols-2 @5xl:grid-cols-3 @7xl:grid-cols-5"
+			className="grid grid-cols-1 gap-2 @2xl:grid-cols-2 @6xl:grid-cols-4"
 			data-testid="managers-legend"
 		>
 			{ROLES.map((summary) => {

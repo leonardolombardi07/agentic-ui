@@ -7,7 +7,7 @@ import { splitBudgetMutationOptions } from "@/lib/api/budgets/queries";
 import type { UnitDetail } from "@/lib/api/types/budgets";
 import { forecastOf, formatMoney, perCycle } from "../-shared/format";
 import { Panel, UNIT_KIND_ICONS, UsageMeter } from "../-shared/meta";
-import { useProvider } from "../-shared/providers";
+import { PROVIDERS, useEditedProvider } from "../-shared/providers";
 import { type DraftBase, DraftSummary, formatDelta, useDraft } from "./draft";
 import { MoneyInput } from "./money-input";
 import { SplitBar } from "./split-bar";
@@ -20,9 +20,8 @@ import { SplitBar } from "./split-bar";
  */
 export function SplitPanel({ detail }: { detail: UnitDetail }) {
 	const { unit, children } = detail;
-	const provider = useProvider();
-	// A combined view adds budgets up; each provider's split is changed on its own.
-	const canEdit = unit.permissions.canSplitBudget && provider !== null;
+	const provider = useEditedProvider();
+	const canEdit = unit.permissions.canSplitBudget;
 	const split = useMutation(splitBudgetMutationOptions());
 	const total = unit.budget + unit.topUp;
 	const bases: DraftBase[] = children.map((child) => ({
@@ -41,11 +40,9 @@ export function SplitPanel({ detail }: { detail: UnitDetail }) {
 			: belowMin
 				? `${belowMin.label} needs at least ${formatMoney(belowMin.min)}.`
 				: undefined;
-	const childNoun =
-		unit.kind === "department" ? "teams" : "departments and groups";
+	const childNoun = unit.kind === "department" ? "teams" : "departments";
 
 	function apply() {
-		if (!provider) return;
 		split.mutate(
 			{
 				provider,
@@ -75,11 +72,9 @@ export function SplitPanel({ detail }: { detail: UnitDetail }) {
 		<Panel
 			title={`Split between ${childNoun}`}
 			description={
-				!provider
-					? "Added up across providers. Pick one provider to change it."
-					: canEdit
-						? "Drag a divider to move money between neighbours, or type exact amounts. Nothing changes until you apply."
-						: `How ${unit.name}'s budget is split. Admins change it.`
+				canEdit
+					? `${PROVIDERS[provider].label} only. Drag a divider between two ${childNoun} to move money, or type an amount in the table. Nothing is saved until you click Save changes.`
+					: `How ${unit.name}'s ${PROVIDERS[provider].label} budget is split. Admins change it.`
 			}
 			testId="allocation-split"
 		>
@@ -100,6 +95,7 @@ export function SplitPanel({ detail }: { detail: UnitDetail }) {
 			<DraftSummary
 				changes={draft.changes}
 				error={error}
+				providerLabel={PROVIDERS[provider].label}
 				isPending={split.isPending}
 				onReset={draft.reset}
 				onApply={apply}

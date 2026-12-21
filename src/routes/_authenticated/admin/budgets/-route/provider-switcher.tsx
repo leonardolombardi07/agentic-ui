@@ -16,6 +16,7 @@ import type { BudgetProvider } from "@/lib/api/types/budgets";
 import { ProviderLogo } from "../-shared/provider-logo";
 import {
 	DEFAULT_PROVIDER,
+	isSingleProviderPage,
 	PROVIDER_ORDER,
 	PROVIDERS,
 	providerParam,
@@ -34,6 +35,7 @@ const SCOPED_PAGES = [
 	"/admin/budgets/mine",
 	"/admin/budgets/requests",
 	"/admin/budgets/usage",
+	"/admin/budgets/users",
 	"/admin/budgets/audit",
 ];
 
@@ -61,8 +63,11 @@ export function ProviderSwitcher({
 	});
 	if (!SCOPED_PAGES.includes(pathname)) return null;
 	const listsAll = LISTS_ALL.includes(pathname);
-	const picked =
+	// Where budgets are changed, one at a time: each provider is a budget of its own.
+	const isSingle = isSingleProviderPage(pathname);
+	const all =
 		providersOf(param) ?? (listsAll ? [...PROVIDER_ORDER] : [DEFAULT_PROVIDER]);
+	const picked = isSingle ? all.slice(0, 1) : all;
 	const isAll = picked.length === PROVIDER_ORDER.length;
 	const label = providersLabel(picked);
 
@@ -128,22 +133,28 @@ export function ProviderSwitcher({
 				>
 					<fieldset className="flex flex-col">
 						<legend className="sr-only">AI providers</legend>
-						<Option
-							isChecked={isAll}
-							onToggle={() => pick([...PROVIDER_ORDER])}
-							mark={<LayersIcon className="size-4" />}
-							label="All providers"
-							description="Every provider, added up"
-							testId="provider-option-all"
-						/>
-						<div aria-hidden className="my-1 h-px bg-border" />
+						{isSingle ? null : (
+							<>
+								<Option
+									isChecked={isAll}
+									onToggle={() => pick([...PROVIDER_ORDER])}
+									mark={<LayersIcon className="size-4" />}
+									label="All providers"
+									description="Every provider, added up"
+									testId="provider-option-all"
+								/>
+								<div aria-hidden className="my-1 h-px bg-border" />
+							</>
+						)}
 						{PROVIDER_ORDER.map((provider) => (
 							<Option
 								key={provider}
 								isChecked={picked.includes(provider)}
 								isLast={picked.length === 1 && picked[0] === provider}
-								onToggle={() => toggle(provider)}
-								onOnly={() => pick([provider])}
+								onToggle={() =>
+									isSingle ? pick([provider]) : toggle(provider)
+								}
+								onOnly={isSingle ? undefined : () => pick([provider])}
 								mark={<ProviderLogo provider={provider} />}
 								label={PROVIDERS[provider].label}
 								description={PROVIDERS[provider].description}
@@ -152,7 +163,9 @@ export function ProviderSwitcher({
 						))}
 					</fieldset>
 					<p className="px-2 pt-1.5 pb-1 text-xs text-muted-foreground">
-						Several picked are added up. Changing amounts takes one.
+						{isSingle
+							? "Each provider is a budget of its own: you change one at a time."
+							: "Several picked are added up in charts and totals, each provider in its own colour."}
 					</p>
 				</PopoverContent>
 			</Popover>

@@ -17,7 +17,12 @@ import { seo } from "@/lib/seo";
 import { Breakdown } from "./-index/breakdown";
 import { NeedsAttention } from "./-index/needs-attention";
 import { RecentRequests } from "./-index/recent-requests";
-import { BarList, HistoryChart, SpendChart } from "./-shared/charts";
+import {
+	BarList,
+	HistoryChart,
+	ProviderLegend,
+	SpendChart,
+} from "./-shared/charts";
 import { CycleChip, pastCycles, thisCycle } from "./-shared/cycle";
 import {
 	cycleNoun,
@@ -45,7 +50,7 @@ const OverviewSearchSchema = z.object({
 
 /**
  * The units at the top of what the user manages: the organization for admins, a
- * department for its manager, or several (a department and a group) for some.
+ * department for its manager, or several for someone who runs more than one department.
  */
 function rootsOf(units: BudgetUnit[]): BudgetUnit[] {
 	const ids = new Set(units.map((unit) => unit.id));
@@ -220,7 +225,12 @@ function Overview() {
 					description={`Accumulated daily from ${formatShortDate(cycle.start)}. The dashed line is where this pace ends ${cycleNoun(cycle.cadence)}.`}
 					testId="overview-spend-chart"
 				>
-					<SpendChart daily={detail.daily} budget={budget} cycle={cycle} />
+					<SpendChart
+						daily={detail.daily}
+						series={detail.byProvider}
+						budget={budget}
+						cycle={cycle}
+					/>
 				</Panel>
 				<NeedsAttention
 					session={session}
@@ -245,6 +255,13 @@ function Overview() {
 								forecast,
 								budget,
 							}}
+							series={detail.byProvider.map((part) => ({
+								provider: part.provider,
+								history: part.history,
+								spent:
+									unit.byProvider.find((p) => p.provider === part.provider)
+										?.spent ?? 0,
+							}))}
 						/>
 					</Panel>
 				) : null}
@@ -252,10 +269,14 @@ function Overview() {
 					title="Where it goes, by model"
 					description={`${cycle.label} so far. Long-context work on the largest model costs the most.`}
 				>
+					{providers.length > 1 ? (
+						<ProviderLegend providers={providers} className="mb-3" />
+					) : null}
 					<BarList
 						items={detail.byModel.map((entry) => ({
-							id: entry.model,
+							id: `${entry.provider}:${entry.model}`,
 							label: entry.model,
+							provider: providers.length > 1 ? entry.provider : undefined,
 							value: entry.amount,
 							detail: formatPercent(
 								unit.spent > 0 ? entry.amount / unit.spent : 0,
@@ -283,7 +304,7 @@ function isBelow(
 	return false;
 }
 
-/** Switches between the user's top units, e.g. People and the Q4 Launch group. */
+/** Switches between the user's top units, e.g. two departments. */
 function ScopeSwitch({
 	roots,
 	activeId,

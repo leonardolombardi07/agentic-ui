@@ -28,10 +28,9 @@ type ViewAsProps = {
 /** Short on purpose: in the switcher the role is what tells the personas apart. */
 const ROLES: Record<BudgetRole, string> = {
 	admin: "Admin",
-	"department-manager": "Department manager",
 	"department-head": "Department head",
+	"department-manager": "Department manager",
 	"team-manager": "Team manager",
-	"group-manager": "Group manager",
 	member: "Member",
 };
 

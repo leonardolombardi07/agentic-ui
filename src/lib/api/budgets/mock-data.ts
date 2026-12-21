@@ -4,7 +4,6 @@ import type {
 	BudgetPerson,
 	BudgetProvider,
 	BudgetUnitKind,
-	LimitPolicy,
 	ManagerRole,
 	NotificationChannel,
 	NotificationEvent,
@@ -15,7 +14,7 @@ import type {
 
 /*
  * Mock data until the real API exists. The organization is the Knowledge Base's (same
- * people, departments, teams and groups), plus the rest of each team, who only show up
+ * people, departments and teams), plus the rest of each team, who only show up
  * here. Everything is static: spend comes from a seeded generator and "now" is fixed, so
  * the server and the browser render the same numbers.
  */
@@ -90,8 +89,8 @@ export const PEOPLE: BudgetPerson[] = [
  * most. Marina runs Engineering, decides for Data Science (no team manager) and asks for
  * money herself; Rafael has a request to decide and one of his own waiting above him;
  * Helena decides for the board; Julia is a member who is also a line manager, so she
- * weighs in on her report's request and has her own history; Carla heads Finance, so she
- * runs its money but assigns no managers.
+ * weighs in on her report's request and has her own history; Diego manages People's money
+ * under Helena, its head, but assigns nobody.
  */
 export const PERSONA_IDS = [
 	"u-leonardo",
@@ -99,7 +98,7 @@ export const PERSONA_IDS = [
 	"u-rafael",
 	"u-helena",
 	"u-julia",
-	"u-carla",
+	"u-diego",
 ];
 
 /**
@@ -145,9 +144,7 @@ export type StoredUnit = {
 	/** Per cycle. */
 	budget: number;
 	topUp: number;
-	policy: LimitPolicy;
-	alertThresholds: number[];
-	/** Only where a budget is defined (organization, departments, groups); teams follow. */
+	/** Only where a budget is defined (organization, departments); teams follow. */
 	cadence: BudgetCadence;
 	/** One-time budgets only: the dates it runs between. */
 	fixedPeriod: { start: string; end: string } | null;
@@ -160,7 +157,6 @@ function unit(
 	parentId: string | null,
 	budget: number,
 	options: {
-		policy?: LimitPolicy;
 		cadence?: BudgetCadence;
 		fixedPeriod?: { start: string; end: string };
 	} = {},
@@ -172,8 +168,6 @@ function unit(
 		parentId,
 		budget,
 		topUp: 0,
-		policy: options.policy ?? "allow-overage",
-		alertThresholds: [50, 80, 100],
 		cadence: options.cadence ?? "monthly",
 		fixedPeriod: options.fixedPeriod ?? null,
 	};
@@ -182,35 +176,26 @@ function unit(
 const ORG = ORGANIZATION_UNIT_ID;
 
 /**
- * Same ids as the Knowledge Base spaces, so both screens point at the same things. Each
- * cadence shows up once: People plans by the year, the board by the quarter, and the
- * launch taskforce has one budget for its three months. Per month they come to what the
- * organization's monthly budget covers ($32k + $9k + $6k + $5k + $3k of $60k).
+ * Same ids as the Knowledge Base spaces, so both screens point at the same things.
+ * Engineering and Finance have teams; People has none yet, so its people hold their
+ * limits in the department itself, as every department does before it has teams. People
+ * plans by the year: $72k a year is $6k a month against the organization's monthly budget
+ * ($32k + $9k + $6k of $52k).
  */
 export const UNITS: StoredUnit[] = [
-	unit(ORG, "organization", ORGANIZATION_NAME, null, 60_000),
+	unit(ORG, "organization", ORGANIZATION_NAME, null, 52_000),
 	unit("sp-eng", "department", "Engineering", ORG, 32_000),
 	unit("sp-eng-platform", "team", "Platform", "sp-eng", 14_000),
 	unit("sp-eng-data", "team", "Data Science", "sp-eng", 15_000),
 	unit("sp-fin", "department", "Finance", ORG, 9_000),
-	unit("sp-fin-treasury", "team", "Treasury", "sp-fin", 4_000, {
-		policy: "block",
-	}),
-	unit("sp-fin-mna", "team", "M&A", "sp-fin", 3_500, { policy: "block" }),
+	unit("sp-fin-treasury", "team", "Treasury", "sp-fin", 4_000),
+	unit("sp-fin-mna", "team", "M&A", "sp-fin", 3_500),
 	unit("sp-people", "department", "People", ORG, 72_000, {
 		cadence: "yearly",
 	}),
-	unit("sp-people-talent", "team", "Talent", "sp-people", 54_000),
-	unit("sp-group-launch", "group", "Q4 Launch Taskforce", ORG, 15_000, {
-		cadence: "one-time",
-		fixedPeriod: { start: "2026-10-01", end: "2026-12-31" },
-	}),
-	unit("sp-group-board", "group", "Executive Board", ORG, 9_000, {
-		cadence: "quarterly",
-	}),
 ];
 
-/** A person's limit in a team or group, and how fast they spend it (share of the limit per month). */
+/** A person's limit in their team (or department), and how fast they spend it (share of the limit per month). */
 export type StoredAllocation = {
 	unitId: string;
 	userId: string;
@@ -253,37 +238,23 @@ export const ALLOCATIONS: StoredAllocation[] = [
 	allocation("sp-fin-mna", "u-helena", 1_000, 0.5),
 	allocation("sp-fin-mna", "u-vitor", 1_200, 1.1),
 
-	// Yearly, like People's budget.
-	allocation("sp-people-talent", "u-diego", 10_800, 0.6),
-	allocation("sp-people-talent", "u-larissa", 12_000, 0.85),
-	allocation("sp-people-talent", "u-mateus", 10_800, 0.9),
-	allocation("sp-people-talent", "u-isabela", 10_800, 1.1),
-
-	// For the taskforce's three months.
-	allocation("sp-group-launch", "u-diego", 2_400, 1.0),
-	allocation("sp-group-launch", "u-ana", 2_400, 1.2),
-	allocation("sp-group-launch", "u-bruno", 2_400, 1.45),
-	allocation("sp-group-launch", "u-tiago", 2_400, 1.1),
-	allocation("sp-group-launch", "u-larissa", 2_400, 1.3),
-
-	// Per quarter.
-	allocation("sp-group-board", "u-helena", 2_100, 0.8),
-	allocation("sp-group-board", "u-carla", 1_800, 0.6),
-	allocation("sp-group-board", "u-marina", 1_800, 0.5),
-	allocation("sp-group-board", "u-diego", 1_800, 0.4),
+	// Straight in People, which has no teams yet. Yearly, like its budget.
+	allocation("sp-people", "u-diego", 10_800, 0.6),
+	allocation("sp-people", "u-larissa", 12_000, 0.85),
+	allocation("sp-people", "u-mateus", 10_800, 0.9),
+	allocation("sp-people", "u-isabela", 10_800, 1.1),
 ];
 
-/** Budget managers, one unit each. Admins are not listed: they manage everything. */
-/** Departments' managers may be heads instead; any other unit's are plain managers. */
+/**
+ * Budget managers. Admins are not listed: they manage everything. Every department has a
+ * head; People also has a department manager, who runs its money but assigns nobody.
+ */
 export const MANAGERS: StoredManager[] = [
-	{ unitId: "sp-eng", userId: "u-marina", role: "manager" },
-	// Carla runs Finance's money, but its teams' managers are the admins' call.
+	{ unitId: "sp-eng", userId: "u-marina", role: "head" },
 	{ unitId: "sp-fin", userId: "u-carla", role: "head" },
+	{ unitId: "sp-people", userId: "u-helena", role: "head" },
 	{ unitId: "sp-people", userId: "u-diego", role: "manager" },
 	{ unitId: "sp-eng-platform", userId: "u-rafael", role: "manager" },
-	{ unitId: "sp-people-talent", userId: "u-larissa", role: "manager" },
-	{ unitId: "sp-group-launch", userId: "u-diego", role: "manager" },
-	{ unitId: "sp-group-board", userId: "u-helena", role: "manager" },
 ];
 
 /**
@@ -557,7 +528,7 @@ export const REQUESTS: StoredRequest[] = [
 		subject: {
 			type: "person",
 			userId: "u-isabela",
-			unitId: "sp-people-talent",
+			unitId: "sp-people",
 		},
 		kind: "top-up",
 		amount: 300,
@@ -574,44 +545,6 @@ export const REQUESTS: StoredRequest[] = [
 		events: [
 			created("2026-12-18T07:45:00.000Z", "u-isabela", "Asked for $300"),
 		],
-	},
-	{
-		id: "req-bruno-launch",
-		provider: "claude",
-		requesterId: "u-bruno",
-		subject: { type: "person", userId: "u-bruno", unitId: "sp-group-launch" },
-		kind: "top-up",
-		amount: 250,
-		reason:
-			"Pricing scenarios for the launch: the board asked for three more by Monday.",
-		status: "pending",
-		stage: "backlog",
-		lineManagerView: null,
-		approvedAmount: null,
-		createdAt: "2026-12-18T09:15:00.000Z",
-		decidedAt: null,
-		decidedById: null,
-		decisionNote: null,
-		events: [created("2026-12-18T09:15:00.000Z", "u-bruno", "Asked for $250")],
-	},
-	{
-		id: "req-marina-board",
-		provider: "claude",
-		requesterId: "u-marina",
-		subject: { type: "person", userId: "u-marina", unitId: "sp-group-board" },
-		kind: "top-up",
-		amount: 300,
-		reason:
-			"Board pack for January: summarising the Q4 engineering reviews and incidents.",
-		status: "pending",
-		stage: "backlog",
-		lineManagerView: null,
-		approvedAmount: null,
-		createdAt: "2026-12-17T16:20:00.000Z",
-		decidedAt: null,
-		decidedById: null,
-		decisionNote: null,
-		events: [created("2026-12-17T16:20:00.000Z", "u-marina", "Asked for $300")],
 	},
 	{
 		id: "req-julia-topup",
@@ -721,37 +654,6 @@ export const REQUESTS: StoredRequest[] = [
 				type: "approved",
 				actorId: "u-rafael",
 				text: "Approved $300",
-			},
-		],
-	},
-	{
-		id: "req-larissa-launch",
-		provider: "claude",
-		requesterId: "u-larissa",
-		subject: {
-			type: "person",
-			userId: "u-larissa",
-			unitId: "sp-group-launch",
-		},
-		kind: "top-up",
-		amount: 400,
-		reason:
-			"Candidate outreach for the launch roles, ahead of the hiring push.",
-		status: "approved",
-		stage: "decision",
-		lineManagerView: null,
-		approvedAmount: 400,
-		createdAt: "2026-10-28T09:00:00.000Z",
-		decidedAt: "2026-10-28T11:40:00.000Z",
-		decidedById: "u-diego",
-		decisionNote: null,
-		events: [
-			created("2026-10-28T09:00:00.000Z", "u-larissa", "Asked for $400"),
-			{
-				at: "2026-10-28T11:40:00.000Z",
-				type: "approved",
-				actorId: "u-diego",
-				text: "Approved $400",
 			},
 		],
 	},
@@ -911,9 +813,9 @@ export const NOTIFICATIONS: StoredNotification[] = [
 		"u-helena",
 		"weekly-digest",
 		"2026-12-14T08:00:00.000Z",
-		"Executive Board: weekly digest",
-		"$1,032 spent of $3,000. Nobody is near their limit.",
-		{ to: "unit", unitId: "sp-group-board" },
+		"People: weekly digest",
+		"$31,700 spent of $72,000 this year. Isabela is ahead of her pace.",
+		{ to: "unit", unitId: "sp-people" },
 		["email"],
 		true,
 	),
@@ -927,16 +829,6 @@ export const NOTIFICATIONS: StoredNotification[] = [
 		{ to: "request", requestId: "req-camila-raise" },
 		[],
 		true,
-	),
-	notification(
-		"n-11",
-		"u-helena",
-		"request-created",
-		"2026-12-17T16:20:00.000Z",
-		"Marina Costa asks for $300 on the Executive Board",
-		"Board pack for January: summarising the Q4 engineering reviews and incidents.",
-		{ to: "request", requestId: "req-marina-board" },
-		["email", "slack"],
 	),
 	notification(
 		"n-12",

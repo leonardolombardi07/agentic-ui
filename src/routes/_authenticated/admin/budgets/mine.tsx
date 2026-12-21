@@ -1,13 +1,8 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import {
-	ArrowRightIcon,
-	OctagonPauseIcon,
-	PlusIcon,
-	ShieldCheckIcon,
-} from "lucide-react";
+import { ArrowRightIcon, PlusIcon } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
-import { addDays, formatShortDate } from "@/lib/api/budgets/cycles";
+import { formatShortDate } from "@/lib/api/budgets/cycles";
 import {
 	budgetRequestsQueryOptions,
 	budgetSessionQueryOptions,
@@ -42,6 +37,7 @@ import {
 import { ProviderStrip } from "./-shared/provider-strip";
 import {
 	DEFAULT_PROVIDER,
+	PROVIDERS,
 	providerParam,
 	providersLabel,
 	providersOf,
@@ -93,11 +89,9 @@ function Mine() {
 							{providersLabel(providers)}
 						</span>
 						<HelpTip label="About your AI budget">
-							Each limit runs on its own cycle, shown on its card: a monthly
-							team resets on the 1st, a one-time group ends on its date.
-							{allocations.length > 1
-								? " Work for a group, in its agents and sessions, is charged to the group. Everything else is charged to your team."
-								: null}
+							Your limit runs on your team's or department's cycle, shown on the
+							card: a monthly one resets on the 1st, a yearly one on January 1.
+							Each AI provider is a budget of its own.
 						</HelpTip>
 					</h2>
 				</div>
@@ -268,10 +262,48 @@ function AllocationCard({
 
 			<UsageMeter spent={allocation.spent} limit={limit} cycle={cycle} />
 
+			{allocation.byProvider.length > 1 ? (
+				<ul
+					className="flex flex-col gap-2 rounded-lg bg-accent p-3"
+					aria-label="Your limit on each provider"
+					data-testid="my-allocation-providers"
+				>
+					{allocation.byProvider.map((part) => (
+						<li key={part.provider} className="flex flex-col gap-1">
+							<span className="flex items-center justify-between gap-2 text-xs">
+								<span className="flex items-center gap-1.5 font-medium">
+									<span
+										aria-hidden
+										className="size-2.5 rounded-[3px]"
+										style={{ backgroundColor: PROVIDERS[part.provider].color }}
+									/>
+									{PROVIDERS[part.provider].label}
+								</span>
+								<span className="text-muted-foreground tabular-nums">
+									{formatMoney(Math.max(0, part.budget - part.spent))} left of{" "}
+									{formatMoney(part.budget)}
+								</span>
+							</span>
+							<UsageMeter
+								size="sm"
+								spent={part.spent}
+								limit={part.budget}
+								cycle={cycle}
+							/>
+						</li>
+					))}
+					<li className="text-xs text-muted-foreground">
+						Each provider is its own limit: running out on one doesn't stop the
+						others.
+					</li>
+				</ul>
+			) : null}
+
 			<p className="text-sm text-text-secondary">
 				{runsOut
 					? `At your pace you run out around ${formatShortDate(runsOut)}.`
-					: `At your pace you'll use ${formatPercent(limit > 0 ? forecast / limit : 0)} by ${formatShortDate(cycle.end)}.`}
+					: `At your pace you'll use ${formatPercent(limit > 0 ? forecast / limit : 0)} by ${formatShortDate(cycle.end)}.`}{" "}
+				Requests go to {allocation.approverNames.join(" and ") || "an admin"}.
 			</p>
 
 			<div className="flex flex-col gap-1">
@@ -282,20 +314,6 @@ function AllocationCard({
 				/>
 				<span className="text-xs text-muted-foreground">
 					Daily spend. The dashed line is the pace your limit allows.
-				</span>
-			</div>
-
-			<div className="flex items-start gap-2 rounded-lg bg-accent p-3 text-xs text-muted-foreground">
-				{allocation.policy === "block" ? (
-					<OctagonPauseIcon className="mt-px size-4 shrink-0" />
-				) : (
-					<ShieldCheckIcon className="mt-px size-4 shrink-0" />
-				)}
-				<span>
-					{allocation.policy === "block"
-						? `At the limit, AI stops for you here until ${cycle.cadence === "one-time" ? "a top-up" : `${formatShortDate(addDays(cycle.end, 1))} or a top-up`}.`
-						: "At the limit you keep working; your managers are told."}{" "}
-					Requests go to {allocation.approverNames.join(" and ") || "an admin"}.
 				</span>
 			</div>
 

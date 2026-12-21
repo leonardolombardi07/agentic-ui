@@ -4,7 +4,7 @@ import type { BudgetPerson, UsageRow } from "@/lib/api/types/budgets";
 /** A day range, both ends included, as "YYYY-MM-DD". */
 export type Period = { from: string; to: string };
 
-/** One person's spend in the period, over every team and group in view. */
+/** One person's spend in the period, over every team and department in view. */
 export type PersonUsage = {
 	person: BudgetPerson;
 	spent: number;

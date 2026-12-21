@@ -44,7 +44,7 @@ import { isWaitingOnMe } from "./-shared/waiting";
 const ShowSchema = z.enum(["open", "waiting", "decided", "mine", "all"]);
 type Show = z.infer<typeof ShowSchema>;
 
-const LevelSchema = z.enum(["person", "team", "group", "department"]);
+const LevelSchema = z.enum(["person", "team", "department"]);
 type Level = z.infer<typeof LevelSchema>;
 
 /** In the URL, so a notification or an email can link straight to a request or a view. */
@@ -55,7 +55,7 @@ const RequestsSearchSchema = z.object({
 	decide: z.boolean().optional(),
 	/** Which requests the table lists. Everyone sees only what they may anyway. */
 	show: ShowSchema.optional(),
-	/** Only requests about this level: a person's limit, or a team's, group's or department's budget. */
+	/** Only requests about this level: a person's limit, or a team's or department's budget. */
 	level: LevelSchema.optional(),
 	/** Matches the requester, the unit or the reason. */
 	q: z.string().optional(),
@@ -115,7 +115,6 @@ const SHOW_OPTIONS: { show: Show; label: string; reviewersOnly: boolean }[] = [
 const LEVELS: { level: Level; label: string }[] = [
 	{ level: "person", label: "People" },
 	{ level: "team", label: "Teams" },
-	{ level: "group", label: "Groups" },
 	{ level: "department", label: "Departments" },
 ];
 

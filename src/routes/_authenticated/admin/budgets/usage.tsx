@@ -81,7 +81,7 @@ export const Route = createFileRoute("/_authenticated/admin/budgets/usage")({
 	head: () => ({
 		meta: seo({
 			title: "AI usage by person",
-			description: "Who spends what, in any period, team or group.",
+			description: "Who spends what, in any period, team or department.",
 		}),
 	}),
 	component: Usage,
@@ -109,7 +109,7 @@ function unitOptions(
 }
 
 /**
- * How much each person spends, for any period this year, under any team or group the
+ * How much each person spends, for any period this year, under any team or department the
  * user manages. Each limit is spread over its own cycle, so monthly, quarterly and
  * one-time budgets compare fairly over the same days. Bars compare people; the day columns show the period's shape.
  */
@@ -167,8 +167,8 @@ function Usage() {
 						{providersLabel(providers)}
 					</span>
 					<HelpTip label="About usage">
-						{formatRange(range)}, {daysIn(period)} days. Only the teams and
-						groups you manage. Each limit counts at its own cycle's pace.
+						{formatRange(range)}, {daysIn(period)} days. Only the departments
+						and teams you manage. Each limit counts at its own cycle's pace.
 					</HelpTip>
 				</h2>
 			</div>
@@ -221,7 +221,7 @@ function Usage() {
 				>
 					<SelectTrigger
 						size="sm"
-						aria-label="Team or group"
+						aria-label="Department or team"
 						className="w-48"
 						data-testid="usage-unit"
 					>

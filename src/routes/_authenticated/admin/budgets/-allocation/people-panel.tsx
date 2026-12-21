@@ -13,21 +13,20 @@ import type { UnitDetail } from "@/lib/api/types/budgets";
 import { thisCycle } from "../-shared/cycle";
 import { forecastOf, formatMoney, perCycle } from "../-shared/format";
 import { HealthBadge, Panel, PersonAvatar, UsageMeter } from "../-shared/meta";
-import { useProvider } from "../-shared/providers";
+import { PROVIDERS, useEditedProvider } from "../-shared/providers";
 import { type DraftBase, DraftSummary, formatDelta, useDraft } from "./draft";
 import { MoneyInput } from "./money-input";
 import { SplitBar, STEP } from "./split-bar";
 import { RowHint } from "./split-panel";
 
 /**
- * The personal limits inside a team or group, edited like the split above: drag between
+ * The personal limits inside a team (or a department without teams), edited like the split above: drag between
  * neighbours or type, then apply. People are told when their limit changes.
  */
 export function PeoplePanel({ detail }: { detail: UnitDetail }) {
 	const { unit, allocations } = detail;
-	const provider = useProvider();
-	// A combined view adds limits up; each provider's limits are changed on their own.
-	const canEdit = unit.permissions.canSetMemberLimits && provider !== null;
+	const provider = useEditedProvider();
+	const canEdit = unit.permissions.canSetMemberLimits;
 	const setLimits = useMutation(setMemberLimitsMutationOptions());
 	const total = unit.budget + unit.topUp;
 	const bases: DraftBase[] = allocations.map((alloc) => ({
@@ -54,7 +53,6 @@ export function PeoplePanel({ detail }: { detail: UnitDetail }) {
 	}
 
 	function apply() {
-		if (!provider) return;
 		setLimits.mutate(
 			{
 				provider,
@@ -80,11 +78,9 @@ export function PeoplePanel({ detail }: { detail: UnitDetail }) {
 		<Panel
 			title="People"
 			description={
-				!provider
-					? "Added up across providers. Pick one provider to change limits."
-					: canEdit
-						? `Personal limits inside ${unit.name}, ${perCycle(unit.cycle.cadence)} like its budget. Together they can't exceed it.`
-						: `Personal limits inside ${unit.name}, ${perCycle(unit.cycle.cadence)} like its budget. Its budget managers change them.`
+				canEdit
+					? `${PROVIDERS[provider].label} limits inside ${unit.name}, ${perCycle(unit.cycle.cadence)} like its budget. Together they can't exceed it. Drag a divider or type an amount, then click Save changes.`
+					: `${PROVIDERS[provider].label} limits inside ${unit.name}, ${perCycle(unit.cycle.cadence)} like its budget. Its heads and managers change them.`
 			}
 			action={
 				canEdit && bases.length > 1 ? (
@@ -138,6 +134,7 @@ export function PeoplePanel({ detail }: { detail: UnitDetail }) {
 									.name ?? change.label,
 						}))}
 						error={error}
+						providerLabel={PROVIDERS[provider].label}
 						isPending={setLimits.isPending}
 						onReset={draft.reset}
 						onApply={apply}

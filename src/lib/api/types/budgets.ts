@@ -5,49 +5,49 @@ import { z } from "zod";
  * decides it, and how people ask for more.
  *
  * The organization is a tree of budget units. The organization's budget is split between
- * departments and groups; a department's between its teams. People spend from the team
- * or group they work in, each with a personal monthly limit inside that unit.
+ * departments; a department's between its teams, if it has any. People spend from the
+ * team they work in, or straight from their department while it has no teams, each with
+ * a personal limit there.
+ *
+ * Every provider (Claude, LiteLLM, OpenAI) is a budget of its own: the same tree, people
+ * and cycles, with its own amounts. Changes are always made to one provider.
  *
  * Invariants, enforced by the API on every change:
  * - A unit's children never get more than the unit has: the sum of their budgets is at
  *   most the parent's budget. What is left is the parent's "unallocated" headroom, and
  *   raising a child takes from it.
- * - Inside a team or group, the sum of personal limits is at most the unit's budget too.
- * - A person belongs to one team (where their everyday usage is charged) and to any
- *   number of groups. Work done for a group (in its agents and sessions) is charged to
- *   the group, against the personal limit the group gives them. So a person has one
- *   allocation per unit they spend from, never one shared limit.
+ * - Wherever people hold limits, the sum of the limits is at most the unit's budget too.
+ * - A person spends from one place: their team, or their department until it has teams.
  * - Every budget runs in cycles: weekly, monthly, quarterly, yearly, or once between two
- *   dates. The cycle is set where a budget is defined (the organization, a department, a
- *   group); a department's teams and everyone's personal limits follow it, so amounts
+ *   dates. The cycle is set where a budget is defined (the organization or a department);
+ *   a department's teams and everyone's personal limits follow it, so amounts
  *   inside one budget always share a period. Where cycles meet (the organization and the
  *   budgets under it), amounts are compared per month.
  * - A one-off top-up adds to the current cycle only and ends with it; a raise changes the
  *   budget from now on. Both count against the parent's headroom.
  */
 
-/** Where a unit sits. Groups hang off the organization, next to departments, and gather people from anywhere. */
+/** Where a unit sits: departments under the organization, teams under a department. */
 export const BudgetUnitKindSchema = z.enum([
 	"organization",
 	"department",
 	"team",
-	"group",
 ]);
 
 /** Who someone is to the budgets, from the image of the spec: admins, and managers of one unit each. */
 export const BudgetRoleSchema = z.enum([
 	"admin",
-	"department-manager",
 	"department-head",
+	"department-manager",
 	"team-manager",
-	"group-manager",
 	"member",
 ]);
 
 /**
- * How someone manages a department. A head runs it like a manager (splits its budget,
- * sets its teams' limits, decides their requests) but assigns nobody: who manages the
- * teams stays with the department's managers and the admins. Other units have managers only.
+ * How someone manages a department. Its head runs it (splits its budget, sets limits,
+ * decides requests) and assigns its managers, other heads and its teams' managers. A
+ * department manager does the same with the money but assigns nobody. Every department
+ * has at least one head. Teams have managers only.
  */
 export const ManagerRoleSchema = z.enum(["manager", "head"]);
 
@@ -67,21 +67,13 @@ export const UnitPermissionsSchema = z.object({
 	canSetBudget: z.boolean(),
 	/** Change the budgets of its child units, i.e. split this unit's budget. */
 	canSplitBudget: z.boolean(),
-	/** Change the personal limits of people in the unit (teams and groups). */
+	/** Change the personal limits of people in the unit (teams, or departments without teams). */
 	canSetMemberLimits: z.boolean(),
 	/** Assign and remove the unit's budget managers. */
 	canManageManagers: z.boolean(),
 	/** Decide requests about the unit or the people in it. */
 	canDecideRequests: z.boolean(),
 });
-
-/** What happens when spend reaches the budget. */
-export const LimitPolicySchema = z.enum([
-	/** AI stops for the unit until next month or a top-up. */
-	"block",
-	/** Keeps working; managers are told and the overage shows in red. */
-	"allow-overage",
-]);
 
 /** How often a budget starts over. "one-time" runs once between two dates and then ends. */
 export const BudgetCadenceSchema = z.enum([
@@ -108,6 +100,21 @@ export const BudgetCycleSchema = z.object({
 });
 
 /** Spend of one day. */
+/**
+ * Which AI provider a budget is for. Each has budgets of its own at every level (Claude, a
+ * LiteLLM proxy, the OpenAI API): a team can be fine on one and out on another, so limits,
+ * spend and requests are always per provider. Managers and membership are not.
+ */
+export const BudgetProviderSchema = z.enum(["claude", "litellm", "openai"]);
+
+/** One provider's share of an amount that is shown added up. */
+export const ProviderAmountSchema = z.object({
+	provider: BudgetProviderSchema,
+	/** Budget or limit for the current cycle, top-ups included. */
+	budget: z.number(),
+	spent: z.number(),
+});
+
 export const DailySpendSchema = z.object({
 	/** ISO date, `2026-12-01`. */
 	date: z.string(),
@@ -126,6 +133,8 @@ export const CycleSpendSchema = z.object({
 
 /** Money a unit spent per model in its current cycle. */
 export const ModelSpendSchema = z.object({
+	/** Models belong to one provider: the legend colours them by it. */
+	provider: BudgetProviderSchema,
 	model: z.string(),
 	amount: z.number(),
 });
@@ -135,7 +144,7 @@ export const BudgetUnitSchema = z.object({
 	id: z.string(),
 	kind: BudgetUnitKindSchema,
 	name: z.string(),
-	/** The department of a team; the organization for departments and groups; null for the organization. */
+	/** The department of a team; the organization for departments; null for the organization. */
 	parentId: z.string().nullable(),
 	/** Budget per cycle, in USD. */
 	budget: z.number(),
@@ -146,15 +155,17 @@ export const BudgetUnitSchema = z.object({
 	cycle: BudgetCycleSchema,
 	/**
 	 * Multiplies this unit's amounts into its parent's cycle, where cycles differ: a
-	 * quarterly group under a monthly organization counts a third of its budget there. 1
+	 * quarterly department under a monthly organization counts a third of its budget there. 1
 	 * when they match or at the top.
 	 */
 	toParent: z.number(),
-	/** Sum of the children's budgets (units, or people's limits in a team or group). */
+	/** What it gave away: its child units' budgets plus the limits of people directly in it. */
 	allocated: z.number(),
-	policy: LimitPolicySchema,
-	/** Percentages of the budget at which managers are alerted, ascending. */
-	alertThresholds: z.array(z.number()),
+	/**
+	 * The same budget on each provider shown, in the fixed provider order: one entry for
+	 * one provider. What charts and legends split by; amounts above are their sum.
+	 */
+	byProvider: z.array(ProviderAmountSchema),
 	managerIds: z.array(z.string()),
 	/** The managers who are department heads: a subset of `managerIds`. */
 	headIds: z.array(z.string()),
@@ -162,7 +173,7 @@ export const BudgetUnitSchema = z.object({
 	permissions: UnitPermissionsSchema,
 });
 
-/** A person's limit inside a team or group. */
+/** A person's limit inside a team, or a department without teams. */
 export const AllocationSchema = z.object({
 	unitId: z.string(),
 	person: BudgetPersonSchema,
@@ -182,12 +193,20 @@ export const UnitDetailSchema = z.object({
 	/** The unit's ancestors, outermost first, for the breadcrumb. */
 	path: z.array(z.object({ id: z.string(), name: z.string() })),
 	children: z.array(BudgetUnitSchema),
-	/** People who spend from the unit. Empty for the organization and departments. */
+	/** People who spend from the unit: a team's, or a department's while it has no teams. */
 	allocations: z.array(AllocationSchema),
 	/** Daily spend in the current cycle so far. */
 	daily: z.array(DailySpendSchema),
 	/** Past cycles, oldest first, then the current one. Empty before the first ends. */
 	history: z.array(CycleSpendSchema),
+	/** `daily` and `history` for each provider shown, for charts that split by provider. */
+	byProvider: z.array(
+		z.object({
+			provider: BudgetProviderSchema,
+			daily: z.array(DailySpendSchema),
+			history: z.array(CycleSpendSchema),
+		}),
+	),
 	byModel: z.array(ModelSpendSchema),
 	managers: z.array(BudgetPersonSchema),
 });
@@ -217,13 +236,6 @@ export const MovableStageSchema = RequestStageSchema.exclude(["decision"]);
 
 /** A raise changes the budget from now on; a top-up adds to the current cycle only. */
 export const RequestKindSchema = z.enum(["top-up", "raise"]);
-
-/**
- * Which AI provider a budget is for. Each has budgets of its own at every level (Claude, a
- * LiteLLM proxy, the OpenAI API): a team can be fine on one and out on another, so limits,
- * spend and requests are always per provider. Managers and membership are not.
- */
-export const BudgetProviderSchema = z.enum(["claude", "litellm", "openai"]);
 
 /** Whose budget the request is about. */
 export const RequestSubjectSchema = z.discriminatedUnion("type", [
@@ -275,7 +287,7 @@ export const BudgetRequestSchema = z.object({
 	/** Name of the unit the subject spends from, or of the unit itself. */
 	unitName: z.string(),
 	/** Whether the subject is a person in a unit, or which kind of unit it is. */
-	level: z.enum(["person", "department", "team", "group", "organization"]),
+	level: z.enum(["person", "department", "team", "organization"]),
 	/** Which provider's budget it asks more of. */
 	provider: BudgetProviderSchema,
 	kind: RequestKindSchema,
@@ -487,7 +499,8 @@ export const MyAllocationSchema = AllocationSchema.extend({
 	unitName: z.string(),
 	unitKind: BudgetUnitKindSchema,
 	daily: z.array(DailySpendSchema),
-	policy: LimitPolicySchema,
+	/** The limit on each provider shown, like `BudgetUnit.byProvider`. */
+	byProvider: z.array(ProviderAmountSchema),
 	/** Who decides their requests here, by name. */
 	approverNames: z.array(z.string()),
 });
@@ -497,7 +510,6 @@ export type BudgetRole = z.infer<typeof BudgetRoleSchema>;
 export type ManagerRole = z.infer<typeof ManagerRoleSchema>;
 export type BudgetPerson = z.infer<typeof BudgetPersonSchema>;
 export type UnitPermissions = z.infer<typeof UnitPermissionsSchema>;
-export type LimitPolicy = z.infer<typeof LimitPolicySchema>;
 export type DailySpend = z.infer<typeof DailySpendSchema>;
 export type BudgetCadence = z.infer<typeof BudgetCadenceSchema>;
 export type BudgetCycle = z.infer<typeof BudgetCycleSchema>;
@@ -525,7 +537,7 @@ export type ProviderTotal = {
 	limit: number;
 	spent: number;
 };
-/** One person's spend in one team or group on one provider, day by day this year. */
+/** One person's spend in one team or department, day by day this year. */
 export const UsageRowSchema = z.object({
 	person: BudgetPersonSchema,
 	unitId: z.string(),
@@ -539,6 +551,28 @@ export const UsageRowSchema = z.object({
 	daily: z.array(DailySpendSchema),
 });
 
+/**
+ * One person's limit on one provider, for the By user table: where it sits (department,
+ * and team if there is one), how far into it they are, and whether they asked for more.
+ */
+export const PersonBudgetSchema = z.object({
+	provider: BudgetProviderSchema,
+	person: BudgetPersonSchema,
+	unitId: z.string(),
+	department: z.object({ id: z.string(), name: z.string() }),
+	/** Null for someone directly in their department. */
+	team: z.object({ id: z.string(), name: z.string() }).nullable(),
+	/** Limit this cycle, top-ups included. */
+	limit: z.number(),
+	topUp: z.number(),
+	spent: z.number(),
+	cycle: BudgetCycleSchema,
+	/** Manages the unit they spend from (or heads/manages its department). */
+	isManager: z.boolean(),
+	/** Their requests on this provider that aren't decided yet. */
+	openRequests: z.number(),
+});
+
 /** What can be decided or changed about budgets, as the audit log names it. */
 export const AuditActionSchema = z.enum([
 	"request-approved",
@@ -546,7 +580,6 @@ export const AuditActionSchema = z.enum([
 	"budget-set",
 	"budget-split",
 	"limits-set",
-	"rules-set",
 	"cycle-set",
 	"manager-added",
 	"manager-removed",
@@ -577,6 +610,8 @@ export const AuditEntrySchema = z.object({
 });
 
 export type UsageRow = z.infer<typeof UsageRowSchema>;
+export type PersonBudget = z.infer<typeof PersonBudgetSchema>;
+export type ProviderAmount = z.infer<typeof ProviderAmountSchema>;
 export type AuditAction = z.infer<typeof AuditActionSchema>;
 export type AuditEntry = z.infer<typeof AuditEntrySchema>;
 export type NotificationEvent = z.infer<typeof NotificationEventSchema>;

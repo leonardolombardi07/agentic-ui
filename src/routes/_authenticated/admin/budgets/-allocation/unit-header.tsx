@@ -28,7 +28,7 @@ import {
 	UNIT_KIND_ICONS,
 	UNIT_KIND_LABELS,
 } from "../-shared/meta";
-import { useProvider } from "../-shared/providers";
+import { PROVIDERS, useEditedProvider } from "../-shared/providers";
 import { CycleEditor } from "./cycle-editor";
 import { MoneyInput } from "./money-input";
 
@@ -61,11 +61,11 @@ export function UnitHeader({
 	const headroom = limit - unit.allocated;
 	const isManager = unit.managerIds.includes(session.user.id);
 	const givesTo =
-		unit.kind === "team" || unit.kind === "group"
-			? "people"
-			: unit.kind === "department"
+		unit.kind === "organization"
+			? "departments"
+			: detail.children.length > 0
 				? "teams"
-				: "departments and groups";
+				: "people";
 
 	return (
 		<div className="flex flex-col gap-4">
@@ -238,14 +238,14 @@ function Managers({ detail }: { detail: UnitDetail }) {
  */
 function BudgetTile({ detail }: { detail: UnitDetail }) {
 	const { unit } = detail;
-	const provider = useProvider();
+	const provider = useEditedProvider();
 	const setBudget = useMutation(setUnitBudgetMutationOptions());
 	const [draft, setDraft] = useState<number>();
 	const limit = unit.budget + unit.topUp;
 	const isEditing = draft !== undefined;
 
 	function save() {
-		if (draft === undefined || !provider) return;
+		if (draft === undefined) return;
 		if (draft === unit.budget) {
 			setDraft(undefined);
 			return;
@@ -256,7 +256,7 @@ function BudgetTile({ detail }: { detail: UnitDetail }) {
 				onSuccess: () => {
 					setDraft(undefined);
 					snackbar.show(
-						`${unit.name}'s budget is now ${formatMoney(draft)} ${perCycle(unit.cycle.cadence)}. Its managers were notified.`,
+						`${unit.name}'s ${PROVIDERS[provider].label} budget is now ${formatMoney(draft)} ${perCycle(unit.cycle.cadence)}. Its managers were notified.`,
 					);
 				},
 				onError: (error) => snackbar.show(error.message),
@@ -270,24 +270,18 @@ function BudgetTile({ detail }: { detail: UnitDetail }) {
 			data-testid="allocation-budget"
 		>
 			<span className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
-				Budget {perCycle(unit.cycle.cadence)}
-				{unit.permissions.canSetBudget && provider && !isEditing ? (
-					<Tooltip>
-						<TooltipTrigger
-							render={
-								<Button
-									variant="ghost"
-									size="icon-xs"
-									aria-label={`Change ${unit.name}'s budget`}
-									onClick={() => setDraft(unit.budget)}
-									data-testid="allocation-budget-edit"
-								/>
-							}
-						>
-							<PencilIcon />
-						</TooltipTrigger>
-						<TooltipContent>Change the budget</TooltipContent>
-					</Tooltip>
+				{PROVIDERS[provider].label} budget {perCycle(unit.cycle.cadence)}
+				{unit.permissions.canSetBudget && !isEditing ? (
+					<Button
+						variant="outline"
+						size="xs"
+						aria-label={`Edit ${unit.name}'s ${PROVIDERS[provider].label} budget`}
+						onClick={() => setDraft(unit.budget)}
+						data-testid="allocation-budget-edit"
+					>
+						<PencilIcon />
+						Edit
+					</Button>
 				) : null}
 			</span>
 			{isEditing ? (
@@ -312,7 +306,7 @@ function BudgetTile({ detail }: { detail: UnitDetail }) {
 						<Button
 							type="button"
 							variant="ghost"
-							size="xs"
+							size="sm"
 							onClick={() => setDraft(undefined)}
 						>
 							Cancel
@@ -320,11 +314,11 @@ function BudgetTile({ detail }: { detail: UnitDetail }) {
 						<Button
 							type="submit"
 							variant="brand"
-							size="xs"
+							size="sm"
 							disabled={setBudget.isPending}
 							data-testid="allocation-budget-save"
 						>
-							Save
+							{setBudget.isPending ? "Saving..." : "Save budget"}
 						</Button>
 					</div>
 				</form>

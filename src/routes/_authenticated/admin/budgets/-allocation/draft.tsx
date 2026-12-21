@@ -54,12 +54,14 @@ export function formatDelta(delta: number): string {
 }
 
 /**
- * What the draft changes, in one line, with Reset and Apply. Sits under the editor it
- * belongs to, so it is clear what Apply saves.
+ * What the draft changes, in one line, with Discard and Save. Sits under the editor it
+ * belongs to and says plainly that nothing is saved yet, and on which provider, so
+ * nobody walks away thinking a drag already took effect.
  */
 export function DraftSummary({
 	changes,
 	error,
+	providerLabel,
 	isPending,
 	onReset,
 	onApply,
@@ -68,6 +70,8 @@ export function DraftSummary({
 	changes: { id: string; label: string; from: number; to: number }[];
 	/** Why it can't be applied yet. */
 	error?: string;
+	/** The provider the changes go to: each provider is a budget of its own. */
+	providerLabel: string;
 	isPending: boolean;
 	onReset: () => void;
 	onApply: () => void;
@@ -85,7 +89,9 @@ export function DraftSummary({
 		>
 			<p className="min-w-0 flex-1">
 				<span className="font-medium">
-					{changes.length} {changes.length === 1 ? "change" : "changes"}:
+					Not saved yet: {changes.length}{" "}
+					{changes.length === 1 ? "change" : "changes"} to the {providerLabel}{" "}
+					budget.
 				</span>{" "}
 				<span className="text-text-secondary">
 					{changes
@@ -109,7 +115,7 @@ export function DraftSummary({
 					disabled={isPending}
 					data-testid={`${testId}-reset`}
 				>
-					Reset
+					Discard changes
 				</Button>
 				<Button
 					variant="brand"
@@ -118,7 +124,7 @@ export function DraftSummary({
 					disabled={isPending || Boolean(error)}
 					data-testid={`${testId}-apply`}
 				>
-					{isPending ? "Saving..." : "Apply"}
+					{isPending ? "Saving..." : "Save changes"}
 				</Button>
 			</div>
 		</div>

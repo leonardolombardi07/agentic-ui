@@ -33,7 +33,8 @@ export const Route = createFileRoute("/_authenticated/admin/budgets/managers")({
 	head: () => ({
 		meta: seo({
 			title: "Budget managers",
-			description: "Who manages each department, team and group's AI budget.",
+			description:
+				"Who heads and manages each department and team's AI budget.",
 		}),
 	}),
 	component: Managers,
@@ -68,8 +69,8 @@ function Managers() {
 					You don't assign budget managers
 				</h2>
 				<p className="max-w-sm text-sm text-muted-foreground">
-					Admins assign department and group managers, department managers
-					assign their teams', and group managers their group's.
+					Admins assign department heads and managers. A department's heads
+					assign its other heads and managers, and its teams' managers.
 				</p>
 			</div>
 		);
@@ -88,7 +89,6 @@ function Managers() {
 			(unit.kind === "team" &&
 				!(unit.parentId && visibleIds.has(unit.parentId))),
 	);
-	const groups = board.filter((unit) => unit.kind === "group");
 
 	function managersOf(unit: BudgetUnit): BudgetPerson[] {
 		return unit.managerIds.flatMap((id) => people.get(id)?.person ?? []);
@@ -127,8 +127,8 @@ function Managers() {
 				onSuccess: () =>
 					snackbar.show(
 						role === "head"
-							? `${person.name} now heads ${unit.name}: they no longer assign its teams' managers.`
-							: `${person.name} is now a budget manager of ${unit.name}.`,
+							? `${person.name} now heads ${unit.name}: they can assign its managers too.`
+							: `${person.name} now manages ${unit.name}: they run its budget but assign no managers.`,
 					),
 				onError: (error) => snackbar.show(error.message),
 			},
@@ -200,12 +200,6 @@ function Managers() {
 										: undefined,
 								),
 							)}
-						</BoardSection>
-					) : null}
-
-					{groups.length > 0 ? (
-						<BoardSection title="Groups">
-							{groups.map((unit) => renderCard(unit))}
 						</BoardSection>
 					) : null}
 				</div>

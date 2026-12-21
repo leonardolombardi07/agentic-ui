@@ -1,15 +1,73 @@
 import { cn } from "cn";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { addDays } from "@/lib/api/budgets/cycles";
-import type { CycleSpend, DailySpend } from "@/lib/api/types/budgets";
+import type {
+	BudgetProvider,
+	CycleSpend,
+	DailySpend,
+} from "@/lib/api/types/budgets";
 import { formatDay, formatMoney, formatMoneyCompact } from "./format";
+import { PROVIDER_ORDER, PROVIDERS } from "./providers";
 
 /*
  * Hand-drawn SVG charts: the app has no chart library, and these few forms don't justify
  * one. They follow one set of marks: 2px lines, a 10% area wash, a dashed reference line
  * for the budget, hairline grid, and a hover tooltip on every chart. Each also renders a
  * visually hidden table, so the numbers never depend on seeing the drawing.
+ *
+ * With several providers added up, the spend and history charts stack one layer per
+ * provider in its fixed hue, with a legend: each provider is a budget of its own, so the
+ * total never hides which one is spending.
  */
+
+/** One provider's part of a combined chart. */
+export type ProviderSeries = { provider: BudgetProvider; daily: DailySpend[] };
+
+/** The providers in a chart, named beside their hue. Text stays in the text inks. */
+export function ProviderLegend({
+	providers,
+	className,
+}: {
+	providers: BudgetProvider[];
+	className?: string;
+}) {
+	return (
+		<ul
+			className={cn(
+				"flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground",
+				className,
+			)}
+			aria-label="Providers"
+			data-testid="provider-legend"
+		>
+			{PROVIDER_ORDER.filter((provider) => providers.includes(provider)).map(
+				(provider) => (
+					<li key={provider} className="flex items-center gap-1.5">
+						<Swatch provider={provider} />
+						{PROVIDERS[provider].label}
+					</li>
+				),
+			)}
+		</ul>
+	);
+}
+
+function Swatch({ provider }: { provider: BudgetProvider }) {
+	return (
+		<span
+			aria-hidden
+			className="size-2.5 shrink-0 rounded-[3px]"
+			style={{ backgroundColor: PROVIDERS[provider].color }}
+		/>
+	);
+}
+
+/** Series in the fixed provider order, so colours and stacking never reshuffle. */
+function ordered<T extends { provider: BudgetProvider }>(series: T[]): T[] {
+	return PROVIDER_ORDER.flatMap((provider) =>
+		series.filter((each) => each.provider === provider),
+	);
+}
 
 /** Width of an element, following resizes. Starts at `fallback` so the server renders something sane. */
 function useWidth(fallback: number) {
@@ -70,10 +128,22 @@ function Tooltip({
 	);
 }
 
-function TooltipRow({ label, value }: { label: string; value: string }) {
+function TooltipRow({
+	label,
+	value,
+	provider,
+}: {
+	label: string;
+	value: string;
+	/** Marks the row with the provider's swatch. */
+	provider?: BudgetProvider;
+}) {
 	return (
 		<span className="flex justify-between gap-4">
-			<span className="text-muted-foreground">{label}</span>
+			<span className="flex items-center gap-1.5 text-muted-foreground">
+				{provider ? <Swatch provider={provider} /> : null}
+				{label}
+			</span>
 			<span className="font-medium tabular-nums">{value}</span>
 		</span>
 	);
@@ -88,6 +158,7 @@ const PAD = { top: 16, right: 92, bottom: 24, left: 48 };
  */
 export function SpendChart({
 	daily,
+	series,
 	budget,
 	cycle,
 	height = 220,
@@ -95,6 +166,8 @@ export function SpendChart({
 }: {
 	/** From the cycle's first day to today. */
 	daily: DailySpend[];
+	/** Each provider's part of `daily`. With more than one, each gets its own layer. */
+	series?: ProviderSeries[];
 	budget: number;
 	cycle: { start: string; daysTotal: number };
 	height?: number;
@@ -124,6 +197,11 @@ export function SpendChart({
 		.map((value, i) => `${i === 0 ? "M" : "L"}${x(i + 1)},${y(value)}`)
 		.join(" ");
 	const area = `${line} L${x(today)},${y(0)} L${x(1)},${y(0)} Z`;
+	const layers = series && series.length > 1 ? stack(series, daily) : null;
+	const pathOf = (values: number[]) =>
+		values
+			.map((value, i) => `${i === 0 ? "M" : "L"}${x(i + 1)},${y(value)}`)
+			.join(" ");
 	const isOver = forecast > budget;
 	// Five dates spread over the cycle, whatever its length.
 	const dayLabels = [
@@ -185,7 +263,34 @@ export function SpendChart({
 					</text>
 				))}
 
-				<path d={area} className="fill-brand/10" />
+				{layers ? (
+					layers.map((layer) => (
+						<path
+							key={layer.provider}
+							d={bandPath(layer.upper, layer.lower, x, y)}
+							style={{ fill: PROVIDERS[layer.provider].color }}
+							fillOpacity={0.85}
+							data-testid={`spend-layer-${layer.provider}`}
+						/>
+					))
+				) : (
+					<path d={area} className="fill-brand/10" />
+				)}
+				{/* A 2px surface line between layers, so neighbouring hues never touch. */}
+				{layers
+					? layers
+							.slice(0, -1)
+							.map((layer) => (
+								<path
+									key={layer.provider}
+									d={pathOf(layer.upper)}
+									fill="none"
+									className="stroke-card"
+									strokeWidth={2}
+									strokeLinejoin="round"
+								/>
+							))
+					: null}
 
 				{/* Budget: the reference line, named and numbered at its end. */}
 				<line
@@ -213,7 +318,14 @@ export function SpendChart({
 							x2={x(cycle.daysTotal)}
 							y1={y(spent)}
 							y2={y(forecast)}
-							className={isOver ? "stroke-destructive" : "stroke-brand"}
+							// Neutral over layers: blue would read as Claude's.
+							className={
+								isOver
+									? "stroke-destructive"
+									: layers
+										? "stroke-text-secondary"
+										: "stroke-brand"
+							}
 							strokeWidth={2}
 							strokeDasharray="4 4"
 							strokeLinecap="round"
@@ -224,7 +336,11 @@ export function SpendChart({
 							r={4}
 							className={cn(
 								"stroke-card",
-								isOver ? "fill-destructive" : "fill-brand",
+								isOver
+									? "fill-destructive"
+									: layers
+										? "fill-text-secondary"
+										: "fill-brand",
 							)}
 							strokeWidth={2}
 						/>
@@ -246,20 +362,25 @@ export function SpendChart({
 					</>
 				) : null}
 
-				<path
-					d={line}
-					fill="none"
-					className="stroke-brand"
-					strokeWidth={2}
-					strokeLinejoin="round"
-					strokeLinecap="round"
-				/>
+				{layers ? null : (
+					<path
+						d={line}
+						fill="none"
+						className="stroke-brand"
+						strokeWidth={2}
+						strokeLinejoin="round"
+						strokeLinecap="round"
+					/>
+				)}
 				{today > 0 ? (
 					<circle
 						cx={x(today)}
 						cy={y(spent)}
 						r={4}
-						className="fill-brand stroke-card"
+						className={cn(
+							"stroke-card",
+							layers ? "fill-foreground" : "fill-brand",
+						)}
 						strokeWidth={2}
 					/>
 				) : null}
@@ -278,7 +399,10 @@ export function SpendChart({
 							cx={x(hover)}
 							cy={y(cumulative[hover - 1] ?? 0)}
 							r={4}
-							className="fill-brand stroke-card"
+							className={cn(
+								"stroke-card",
+								layers ? "fill-foreground" : "fill-brand",
+							)}
 							strokeWidth={2}
 						/>
 					</>
@@ -302,8 +426,26 @@ export function SpendChart({
 						label="So far"
 						value={formatMoney(cumulative[hover - 1] ?? 0)}
 					/>
+					{layers
+						? [...layers]
+								.reverse()
+								.map((layer) => (
+									<TooltipRow
+										key={layer.provider}
+										provider={layer.provider}
+										label={PROVIDERS[layer.provider].label}
+										value={formatMoney(layer.own[hover - 1] ?? 0)}
+									/>
+								))
+						: null}
 					<TooltipRow label="Budget" value={formatMoney(budget)} />
 				</Tooltip>
+			) : null}
+			{layers ? (
+				<ProviderLegend
+					providers={layers.map((layer) => layer.provider)}
+					className="mt-2 pl-12"
+				/>
 			) : null}
 			<table className="sr-only">
 				<caption>Daily spend this cycle</caption>
@@ -328,6 +470,41 @@ export function SpendChart({
 	);
 }
 
+/**
+ * Each provider's spend so far, stacked in the fixed order: `lower` and `upper` bound its
+ * layer, `own` is its part alone. Days line up by date, as the total's do.
+ */
+function stack(series: ProviderSeries[], daily: DailySpend[]) {
+	let below = daily.map(() => 0);
+	return ordered(series).map((each) => {
+		const byDate = new Map(each.daily.map((day) => [day.date, day.amount]));
+		let running = 0;
+		const own = daily.map((day) => {
+			running += byDate.get(day.date) ?? 0;
+			return running;
+		});
+		const lower = below;
+		const upper = own.map((value, i) => value + (lower[i] ?? 0));
+		below = upper;
+		return { provider: each.provider, own, lower, upper };
+	});
+}
+
+/** A layer: along its top edge from the first day, back along its bottom edge. */
+function bandPath(
+	upper: number[],
+	lower: number[],
+	x: (day: number) => number,
+	y: (value: number) => number,
+): string {
+	if (upper.length === 0) return "";
+	const top = upper.map(
+		(value, i) => `${i === 0 ? "M" : "L"}${x(i + 1)},${y(value)}`,
+	);
+	const bottom = lower.map((value, i) => `L${x(i + 1)},${y(value)}`).reverse();
+	return `${top.join(" ")} ${bottom.join(" ")} Z`;
+}
+
 const HISTORY_PAD = { top: 16, right: 8, bottom: 24, left: 48 };
 
 /**
@@ -337,12 +514,18 @@ const HISTORY_PAD = { top: 16, right: 8, bottom: 24, left: 48 };
 export function HistoryChart({
 	history,
 	current,
+	series,
 	height = 200,
 	className,
 }: {
 	history: CycleSpend[];
 	/** This cycle: spent so far and the forecast. */
 	current: { label: string; spent: number; forecast: number; budget: number };
+	/**
+	 * Each provider's past cycles and spend so far. With more than one, every column is
+	 * split into one segment per provider.
+	 */
+	series?: { provider: BudgetProvider; history: CycleSpend[]; spent: number }[];
 	height?: number;
 	className?: string;
 }) {
@@ -369,6 +552,18 @@ export function HistoryChart({
 	const y = (value: number) =>
 		HISTORY_PAD.top + plotHeight - (value / max) * plotHeight;
 	const hovered = hover === undefined ? undefined : months[hover];
+	const parts = series && series.length > 1 ? ordered(series) : null;
+	/** Each provider's spend in a column, bottom up. */
+	function segmentsOf(index: number) {
+		if (!parts) return [];
+		const month = months[index];
+		return parts.map((part) => ({
+			provider: part.provider,
+			amount: month?.isCurrent
+				? part.spent
+				: (part.history.find((h) => h.label === month?.label)?.amount ?? 0),
+		}));
+	}
 
 	return (
 		<div ref={ref} className={cn("relative w-full", className)}>
@@ -411,15 +606,54 @@ export function HistoryChart({
 									className={isOver ? "fill-destructive/25" : "fill-brand/25"}
 								/>
 							) : null}
-							<path
-								d={columnPath(left, y(month.amount), barWidth, y(0))}
-								className={cn(
-									month.amount > month.budget
-										? "fill-destructive"
-										: "fill-brand",
-									hover !== undefined && hover !== index && "opacity-50",
-								)}
-							/>
+							{parts ? (
+								<g
+									className={cn(
+										hover !== undefined && hover !== index && "opacity-50",
+									)}
+								>
+									{
+										segmentsOf(index).reduce<{
+											base: number;
+											marks: ReactNode[];
+										}>(
+											(acc, segment, at, all) => {
+												const top = acc.base + segment.amount;
+												const isTop = at === all.length - 1;
+												// 2px of surface between segments; only the top one is rounded.
+												const bottomY = y(acc.base) - (at === 0 ? 0 : 1);
+												const topY = Math.min(
+													bottomY,
+													y(top) + (isTop ? 0 : 1),
+												);
+												acc.marks.push(
+													<path
+														key={segment.provider}
+														d={
+															isTop
+																? columnPath(left, topY, barWidth, bottomY)
+																: `M${left},${bottomY} V${topY} H${left + barWidth} V${bottomY} Z`
+														}
+														style={{ fill: PROVIDERS[segment.provider].color }}
+													/>,
+												);
+												return { base: top, marks: acc.marks };
+											},
+											{ base: 0, marks: [] },
+										).marks
+									}
+								</g>
+							) : (
+								<path
+									d={columnPath(left, y(month.amount), barWidth, y(0))}
+									className={cn(
+										month.amount > month.budget
+											? "fill-destructive"
+											: "fill-brand",
+										hover !== undefined && hover !== index && "opacity-50",
+									)}
+								/>
+							)}
 							<line
 								x1={left - 4}
 								x2={left + barWidth + 4}
@@ -466,6 +700,14 @@ export function HistoryChart({
 						{hovered.isCurrent ? " (so far)" : ""}
 					</span>
 					<TooltipRow label="Spent" value={formatMoney(hovered.amount)} />
+					{[...segmentsOf(hover)].reverse().map((segment) => (
+						<TooltipRow
+							key={segment.provider}
+							provider={segment.provider}
+							label={PROVIDERS[segment.provider].label}
+							value={formatMoney(segment.amount)}
+						/>
+					))}
 					{hovered.isCurrent ? (
 						<TooltipRow
 							label="Forecast"
@@ -474,6 +716,12 @@ export function HistoryChart({
 					) : null}
 					<TooltipRow label="Budget" value={formatMoney(hovered.budget)} />
 				</Tooltip>
+			) : null}
+			{parts ? (
+				<ProviderLegend
+					providers={parts.map((part) => part.provider)}
+					className="mt-2 pl-12"
+				/>
 			) : null}
 			<table className="sr-only">
 				<caption>Spend by cycle</caption>
@@ -586,12 +834,21 @@ export function DailySparkline({
 	);
 }
 
-/** Horizontal bars of one hue, sorted, each labeled with its value: a breakdown, not identities. */
+/**
+ * Horizontal bars, sorted, each labeled with its value: a breakdown. One hue, unless an
+ * item says which provider it is: then its bar wears that provider's hue.
+ */
 export function BarList({
 	items,
 	className,
 }: {
-	items: { id: string; label: ReactNode; value: number; detail?: string }[];
+	items: {
+		id: string;
+		label: ReactNode;
+		value: number;
+		detail?: string;
+		provider?: BudgetProvider;
+	}[];
 	className?: string;
 }) {
 	const max = Math.max(...items.map((item) => item.value), 1);
@@ -608,8 +865,16 @@ export function BarList({
 					</div>
 					<div className="h-1.5 w-full overflow-hidden rounded-full bg-control-active">
 						<div
-							className="h-full rounded-full bg-brand"
-							style={{ width: `${(item.value / max) * 100}%` }}
+							className={cn(
+								"h-full rounded-full",
+								!item.provider && "bg-brand",
+							)}
+							style={{
+								width: `${(item.value / max) * 100}%`,
+								backgroundColor: item.provider
+									? PROVIDERS[item.provider].color
+									: undefined,
+							}}
 						/>
 					</div>
 				</li>

@@ -24,7 +24,7 @@ type Row = {
 
 /**
  * One line per part of the budget: the child units of an organization or department, or
- * the people of a team or group. Sorted by forecast, so the ones heading over come first.
+ * the people of a team (or of a department without teams). Sorted by forecast, so the ones heading over come first.
  */
 export function Breakdown({ detail }: { detail: UnitDetail }) {
 	const isPeople = detail.children.length === 0;
@@ -46,7 +46,7 @@ export function Breakdown({ detail }: { detail: UnitDetail }) {
 					icon: <Icon className="size-4 text-muted-foreground" />,
 					spent: child.spent,
 					limit: child.budget + child.topUp,
-					thresholds: child.alertThresholds,
+					thresholds: [],
 					cycle: child.cycle,
 					unitId: child.id,
 				};

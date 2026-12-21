@@ -20,7 +20,6 @@ import type {
 	DailySpend,
 	DirectoryEntry,
 	ImpactStep,
-	LimitPolicy,
 	ManagerRole,
 	MovableStage,
 	MyAllocation,
@@ -29,6 +28,7 @@ import type {
 	NotificationChannel,
 	NotificationEvent,
 	NotificationPreferences,
+	PersonBudget,
 	ProviderTotal,
 	RequestTarget,
 	UnitDetail,
@@ -79,12 +79,14 @@ import {
  * checks again. The rules, from the spec:
  *
  * - Admins define every budget, assign every manager and decide every request.
- * - A department manager splits the department's budget between its teams, assigns the
- *   teams' managers, and decides requests from its teams and their people. Not the
- *   department's own budget: that is the admins'.
+ * - A department head splits the department's budget between its teams (or sets the
+ *   limits of the people directly in it), decides requests from the department and its
+ *   people, and assigns the department's other heads and managers and its teams' managers.
+ *   Not the department's own budget: that is the admins'. Every department keeps a head.
+ * - A department manager does the same with the money, but assigns nobody.
  * - A team manager sets the personal limits in the team and decides its people's requests.
- * - A group manager sets the personal limits in the group, assigns the group's other
- *   managers, and decides its people's requests.
+ *
+ * Every provider is a budget of its own: changes name the provider they are made to.
  *
  * Requests move through a review board (backlog, in review, awaiting line manager,
  * decision). Whoever can decide a request can move it; the requester's line manager, a
@@ -161,14 +163,19 @@ const ledgers: Record<BudgetProvider, Ledger> = {
  * Outside of that it is Claude's, which is fine for what is shared (units, membership).
  */
 let ledger: Ledger = ledgers.claude;
+/** Whose ledger `ledger` is, so a read can say which provider its amounts are for. */
+let ledgerProvider: BudgetProvider = "claude";
 
 function inProvider<T>(provider: BudgetProvider, run: () => T): T {
 	const previous = ledger;
+	const previousProvider = ledgerProvider;
 	ledger = ledgers[provider];
+	ledgerProvider = provider;
 	try {
 		return run();
 	} finally {
 		ledger = previous;
+		ledgerProvider = previousProvider;
 	}
 }
 
@@ -176,7 +183,8 @@ function inProvider<T>(provider: BudgetProvider, run: () => T): T {
  * ---------- Several providers at once ----------
  * Every ledger has the same units and people; only amounts and spend differ. So a view
  * over several providers runs the single-provider read on each and adds them up by id.
- * Cycles and rules are shared, so the first provider's stand for all.
+ * Cycles are shared, so the first provider's stand for all. Each merged amount keeps its
+ * per-provider parts (`byProvider`), so charts can still show every provider apart.
  */
 
 /** In a fixed order and without repeats, so the same pick shares a cache entry. */
@@ -224,6 +232,7 @@ function mergeUnit(a: BudgetUnit, b: BudgetUnit): BudgetUnit {
 		topUp: a.topUp + b.topUp,
 		spent: a.spent + b.spent,
 		allocated: a.allocated + b.allocated,
+		byProvider: [...a.byProvider, ...b.byProvider],
 	};
 }
 
@@ -255,6 +264,7 @@ function mergeDetail(details: UnitDetail[]): UnitDetail | null {
 			mergeAllocation,
 		),
 		daily: sumDaily(details.map((d) => d.daily)),
+		byProvider: details.flatMap((d) => d.byProvider),
 		history: mergeBy(
 			details.map((d) => d.history),
 			(cycle) => cycle.start,
@@ -265,11 +275,9 @@ function mergeDetail(details: UnitDetail[]): UnitDetail | null {
 			}),
 		),
 		// Each provider has its own models, so the list just grows.
-		byModel: mergeBy(
-			details.map((d) => d.byModel),
-			(entry) => entry.model,
-			(a, b) => ({ ...a, amount: a.amount + b.amount }),
-		).sort((a, b) => b.amount - a.amount),
+		byModel: details
+			.flatMap((d) => d.byModel)
+			.sort((a, b) => b.amount - a.amount),
 	};
 }
 
@@ -306,26 +314,15 @@ type StoredAuditEntry = {
 
 const configLog: StoredAuditEntry[] = [
 	{
-		id: "audit-cycle-launch",
-		at: "2026-09-24T15:00:00.000Z",
-		actorId: "u-leonardo",
-		action: "cycle-set",
-		provider: null,
-		unitId: "sp-group-launch",
-		aboutUserId: null,
-		subject: "Q4 Launch Taskforce",
-		change: "New one-time budget, Oct 1 - Dec 31, 2026",
-	},
-	{
-		id: "audit-cycle-board",
+		id: "audit-cycle-people",
 		at: "2026-09-30T10:00:00.000Z",
 		actorId: "u-leonardo",
 		action: "cycle-set",
 		provider: null,
-		unitId: "sp-group-board",
+		unitId: "sp-people",
 		aboutUserId: null,
-		subject: "Executive Board",
-		change: "monthly -> quarterly",
+		subject: "People",
+		change: "monthly -> yearly",
 	},
 	{
 		id: "audit-seed-1",
@@ -361,36 +358,25 @@ const configLog: StoredAuditEntry[] = [
 		change: "$1,500 -> $1,800 a month",
 	},
 	{
-		id: "audit-seed-4",
-		at: "2026-12-05T16:45:00.000Z",
-		actorId: "u-carla",
-		action: "rules-set",
-		provider: "claude",
-		unitId: "sp-fin-treasury",
-		aboutUserId: null,
-		subject: "Treasury",
-		change: "At the limit: keep working -> stop",
-	},
-	{
 		id: "audit-seed-5",
 		at: "2026-12-08T11:00:00.000Z",
-		actorId: "u-leonardo",
+		actorId: "u-helena",
 		action: "manager-added",
 		provider: null,
-		unitId: "sp-group-board",
-		aboutUserId: "u-helena",
-		subject: "Executive Board",
-		change: "Helena now manages its budget",
+		unitId: "sp-people",
+		aboutUserId: "u-diego",
+		subject: "People",
+		change: "Diego Farias now manages its budget",
 	},
 	{
 		id: "audit-seed-6",
 		at: "2026-12-15T09:30:00.000Z",
-		actorId: "u-larissa",
+		actorId: "u-diego",
 		action: "limits-set",
 		provider: "litellm",
-		unitId: "sp-people-talent",
+		unitId: "sp-people",
 		aboutUserId: "u-isabela",
-		subject: "Isabela Rocha's limit in Talent",
+		subject: "Isabela Rocha's limit in People",
 		change: "$9,600 -> $10,800 a year",
 	},
 ];
@@ -467,11 +453,34 @@ function isManagerOf(userId: string, unitId: string): boolean {
 	return managers.some((m) => m.userId === userId && m.unitId === unitId);
 }
 
-/** A department head: manages it, but assigns nobody. */
+/** A department's head: runs it and assigns its managers. Its managers only run the money. */
 function isHeadOf(userId: string, unitId: string): boolean {
 	return managers.some(
 		(m) => m.userId === userId && m.unitId === unitId && m.role === "head",
 	);
+}
+
+/**
+ * Whether people hold their limits right in the unit: a team's do, and so do a
+ * department's until it has teams (or while some are still directly in it).
+ */
+function holdsPeople(unit: StoredUnit): boolean {
+	if (unit.kind === "team") return true;
+	if (unit.kind !== "department") return false;
+	return childrenOf(unit.id).length === 0 || allocationsOf(unit.id).length > 0;
+}
+
+/** The department a unit belongs to: itself, or a team's parent. */
+function departmentOf(unit: StoredUnit): StoredUnit | undefined {
+	if (unit.kind === "department") return unit;
+	if (unit.kind === "team") return parentOf(unit);
+	return undefined;
+}
+
+function headsOf(unitId: string): BudgetPerson[] {
+	return managers
+		.filter((m) => m.unitId === unitId && m.role === "head")
+		.map((m) => personOf(m.userId));
 }
 
 function managersOf(unitId: string): BudgetPerson[] {
@@ -546,7 +555,7 @@ function toCycle(unit: StoredUnit): BudgetCycle {
 }
 
 /**
- * Multiplies a unit's amounts into its parent's cycle: what a quarterly group's budget
+ * Multiplies a unit's amounts into its parent's cycle: what a yearly department's budget
  * counts as against a monthly organization. 1 at the top and where cycles match.
  */
 function toParentOf(unit: StoredUnit): number {
@@ -590,18 +599,18 @@ function dailyOfAllocation(
 }
 
 /**
- * Daily spend of a unit over a range: its people's for teams and groups, its children's
- * above. Children may run on other cycles; by date they still add up.
+ * Daily spend of a unit over a range: the people directly in it, plus its children.
+ * Children may run on other cycles; by date they still add up.
  */
 function dailyOfUnit(
 	unit: StoredUnit,
 	range: DateRange | null = soFar(rangeOf(unit)),
 ): number[] {
 	if (!range) return [];
-	const parts =
-		unit.kind === "team" || unit.kind === "group"
-			? allocationsOf(unit.id).map((alloc) => dailyOfAllocation(alloc, range))
-			: childrenOf(unit.id).map((child) => dailyOfUnit(child, range));
+	const parts = [
+		...allocationsOf(unit.id).map((alloc) => dailyOfAllocation(alloc, range)),
+		...childrenOf(unit.id).map((child) => dailyOfUnit(child, range)),
+	];
 	return Array.from({ length: daysIn(range) }, (_, day) =>
 		sum(parts.map((part) => part[day] ?? 0)),
 	);
@@ -613,15 +622,15 @@ function spentOfUnit(unit: StoredUnit): number {
 }
 
 /**
- * What the unit has given away: its people's limits, or its children's budgets counted in
- * its own cycle (a quarterly group is a third of its budget against a monthly parent).
+ * What the unit has given away: the limits of the people directly in it, plus its
+ * children's budgets counted in its own cycle (a yearly department is a twelfth of its
+ * budget against a monthly organization).
  */
 function allocatedOf(unit: StoredUnit): number {
-	return unit.kind === "team" || unit.kind === "group"
-		? sum(allocationsOf(unit.id).map(limitOf))
-		: round10(
-				sum(childrenOf(unit.id).map((c) => effective(c) * toParentOf(c))),
-			);
+	return (
+		sum(allocationsOf(unit.id).map(limitOf)) +
+		round10(sum(childrenOf(unit.id).map((c) => effective(c) * toParentOf(c))))
+	);
 }
 
 function headroomOf(unit: StoredUnit): number {
@@ -661,33 +670,28 @@ function permissionsIn(user: BudgetPerson, unit: StoredUnit): UnitPermissions {
 			canSetBudget: true,
 			canSplitBudget:
 				unit.kind === "organization" || unit.kind === "department",
-			canSetMemberLimits: unit.kind === "team" || unit.kind === "group",
+			canSetMemberLimits: holdsPeople(unit),
 			// Admins are made in the organization's settings, not here.
 			canManageManagers: unit.kind !== "organization",
 			canDecideRequests: true,
 		};
 	}
-	const parent = parentOf(unit);
-	const managesParent =
-		unit.kind === "team" && parent ? isManagerOf(user.id, parent.id) : false;
-	const headsParent =
-		unit.kind === "team" && parent ? isHeadOf(user.id, parent.id) : false;
-	const managesUnit = isManagerOf(user.id, unit.id);
+	const department = departmentOf(unit);
+	// Heads and managers alike run the department's money.
+	const runsDepartment = department
+		? isManagerOf(user.id, department.id)
+		: false;
+	const headsDepartment = department ? isHeadOf(user.id, department.id) : false;
+	const managesTeam = unit.kind === "team" && isManagerOf(user.id, unit.id);
 	return {
-		// A department manager defines its teams' budgets; nobody else below admins sets one.
-		canSetBudget: managesParent,
-		canSplitBudget: unit.kind === "department" && managesUnit,
-		canSetMemberLimits:
-			(unit.kind === "team" || unit.kind === "group") &&
-			(managesUnit || managesParent),
-		/*
-		 * Team managers and department heads assign nobody; department managers assign
-		 * their teams'; groups their own.
-		 */
-		canManageManagers:
-			(managesParent && !headsParent) || (unit.kind === "group" && managesUnit),
+		// The department's own budget is the admins'; its teams' are its head's and managers'.
+		canSetBudget: unit.kind === "team" && runsDepartment,
+		canSplitBudget: unit.kind === "department" && runsDepartment,
+		canSetMemberLimits: holdsPeople(unit) && (runsDepartment || managesTeam),
+		// Only heads assign: the department's heads and managers, and its teams' managers.
+		canManageManagers: headsDepartment,
 		canDecideRequests:
-			unit.kind !== "organization" && (managesUnit || managesParent),
+			unit.kind !== "organization" && (runsDepartment || managesTeam),
 	};
 }
 
@@ -696,6 +700,7 @@ function canSee(user: BudgetPerson, unit: StoredUnit): boolean {
 }
 
 function toUnit(unit: StoredUnit, user: BudgetPerson): BudgetUnit {
+	const spent = spentOfUnit(unit);
 	return {
 		id: unit.id,
 		kind: unit.kind,
@@ -703,26 +708,22 @@ function toUnit(unit: StoredUnit, user: BudgetPerson): BudgetUnit {
 		parentId: unit.parentId,
 		budget: unit.budget,
 		topUp: unit.topUp,
-		spent: spentOfUnit(unit),
+		spent,
 		cycle: toCycle(unit),
 		toParent: toParentOf(unit),
 		allocated: allocatedOf(unit),
-		policy: unit.policy,
-		alertThresholds: [...unit.alertThresholds],
+		byProvider: [{ provider: ledgerProvider, budget: effective(unit), spent }],
 		managerIds: managers
 			.filter((m) => m.unitId === unit.id)
 			.map((m) => m.userId),
 		headIds: managers
 			.filter((m) => m.unitId === unit.id && m.role === "head")
 			.map((m) => m.userId),
-		memberCount:
-			unit.kind === "team" || unit.kind === "group"
-				? allocationsOf(unit.id).length
-				: new Set(
-						ledger.allocations
-							.filter((a) => isInside(a.unitId, unit.id))
-							.map((a) => a.userId),
-					).size,
+		memberCount: new Set(
+			ledger.allocations
+				.filter((a) => isInside(a.unitId, unit.id))
+				.map((a) => a.userId),
+		).size,
 		permissions: permissionsIn(user, unit),
 	};
 }
@@ -769,16 +770,15 @@ function roleOf(user: BudgetPerson): BudgetRole {
 			.filter((m) => unitOf(m.unitId).kind === "department")
 			.map((m) => m.role),
 	);
-	if (departmentRoles.has("manager")) return "department-manager";
 	if (departmentRoles.has("head")) return "department-head";
+	if (departmentRoles.has("manager")) return "department-manager";
 	if (kinds.has("team")) return "team-manager";
-	if (kinds.has("group")) return "group-manager";
 	return "member";
 }
 
 /* ---------- Requests ---------- */
 
-/** The unit a request is charged to: the person's team or group, or the unit itself. */
+/** The unit a request is charged to: the person's team or department, or the unit itself. */
 function subjectUnit(request: StoredRequest): StoredUnit {
 	return unitOf(request.subject.unitId);
 }
@@ -830,7 +830,7 @@ function canDecide(user: BudgetPerson, request: StoredRequest): boolean {
 
 /**
  * The levels approving `amount` touches, bottom up. A person's limit takes from their
- * team or group; a unit's budget from its parent. A level short of headroom must grow by
+ * team or department; a unit's budget from its parent. A level short of headroom must grow by
  * the difference, which takes from the level above, and so on.
  */
 function impactOf(
@@ -1172,8 +1172,8 @@ function notify(
 /* ---------- Usage and audit ---------- */
 
 /**
- * Each person's spend, per team or group, on one provider. Only where the user manages or
- * oversees: a team manager sees their team, not what its people spend in groups elsewhere.
+ * Each person's spend in their team or department. Only where the user manages or
+ * oversees: a team manager sees their team.
  */
 export function usageQueryOptions(providers: BudgetProvider[]) {
 	const picked = normalized(providers);
@@ -1215,6 +1215,61 @@ function usageOf(provider: BudgetProvider): UsageRow[] {
 					),
 				};
 			});
+	});
+}
+
+/**
+ * Everyone's limit on each provider picked, one row per person and provider: what the By
+ * user table lists. Only the people the user may see: a team manager their team, a
+ * department's head or manager the department, admins everyone.
+ */
+export function peopleBudgetsQueryOptions(providers: BudgetProvider[]) {
+	const picked = normalized(providers);
+	return queryOptions({
+		queryKey: [ROOT_KEY, "people", picked],
+		queryFn: async (): Promise<PersonBudget[]> => {
+			await delay(150);
+			return picked.flatMap((provider) =>
+				inProvider(provider, () => {
+					const user = actingUser();
+					return ledger.allocations
+						.filter((alloc) => canSee(user, unitOf(alloc.unitId)))
+						.flatMap((alloc): PersonBudget[] => {
+							const unit = unitOf(alloc.unitId);
+							const department = departmentOf(unit);
+							if (!department) return [];
+							const spent = sum(dailyOfAllocation(alloc));
+							return [
+								{
+									provider,
+									person: personOf(alloc.userId),
+									unitId: unit.id,
+									department: { id: department.id, name: department.name },
+									team:
+										unit.kind === "team"
+											? { id: unit.id, name: unit.name }
+											: null,
+									limit: limitOf(alloc),
+									topUp: alloc.topUp,
+									spent,
+									cycle: toCycle(unit),
+									isManager:
+										isManagerOf(alloc.userId, unit.id) ||
+										isManagerOf(alloc.userId, department.id),
+									openRequests: requests.filter(
+										(request) =>
+											request.status === "pending" &&
+											request.provider === provider &&
+											request.requesterId === alloc.userId &&
+											request.subject.type === "person" &&
+											request.subject.unitId === unit.id,
+									).length,
+								},
+							];
+						});
+				}),
+			);
+		},
 	});
 }
 
@@ -1374,7 +1429,7 @@ export function unitProvidersQueryOptions(unitId: string) {
 	});
 }
 
-/** The acting user's own limits added up per provider, across their teams and groups. */
+/** The acting user's own limits added up per provider. */
 export function myProvidersQueryOptions() {
 	return queryOptions({
 		queryKey: [ROOT_KEY, "mine-providers"],
@@ -1384,7 +1439,7 @@ export function myProvidersQueryOptions() {
 			return PROVIDERS.map((provider) =>
 				inProvider(provider, () => {
 					/*
-					 * Limits may run on different cycles (a team's month, a group's quarter),
+					 * Limits may run on different cycles (a team's month, a department's year),
 					 * so they add up per month: this month's spend against a month's share.
 					 */
 					const own = ledger.allocations.filter((a) => a.userId === user.id);
@@ -1437,14 +1492,18 @@ function unitDetail(
 	const unit = ledger.units.find((u) => u.id === unitId);
 	if (!unit || !canSee(user, unit)) return null;
 	const spent = spentOfUnit(unit);
+	const daily = toDaily(dailyOfUnit(unit), rangeOf(unit).start);
+	const history = historyOf(unit);
 	return {
 		unit: toUnit(unit, user),
 		path: pathOf(unit),
 		children: childrenOf(unit.id).map((child) => toUnit(child, user)),
 		allocations: allocationsOf(unit.id).map(toAllocation),
-		daily: toDaily(dailyOfUnit(unit), rangeOf(unit).start),
-		history: historyOf(unit),
+		daily,
+		history,
+		byProvider: [{ provider, daily, history }],
 		byModel: modelShares(unit.id, provider).map(({ model, share }) => ({
+			provider,
 			model,
 			amount: spent * share,
 		})),
@@ -1554,6 +1613,7 @@ export function myBudgetQueryOptions(providers: BudgetProvider[]) {
 				(a, b) => ({
 					...mergeAllocation(a, b),
 					daily: sumDaily([a.daily, b.daily]),
+					byProvider: [...a.byProvider, ...b.byProvider],
 				}),
 			);
 		},
@@ -1570,12 +1630,19 @@ function myAllocations(user: BudgetPerson): MyAllocation[] {
 				userId: user.id,
 				unitId: unit.id,
 			});
+			const allocation = toAllocation(alloc);
 			return {
-				...toAllocation(alloc),
+				...allocation,
 				unitName: unit.name,
 				unitKind: unit.kind,
 				daily: toDaily(dailyOfAllocation(alloc), rangeOf(unit).start),
-				policy: unit.policy,
+				byProvider: [
+					{
+						provider: ledgerProvider,
+						budget: limitOf(alloc),
+						spent: allocation.spent,
+					},
+				],
 				approverNames: (approverLevels(draft)[0] ?? []).map((p) => p.name),
 			};
 		});
@@ -1591,18 +1658,17 @@ export function budgetDirectoryQueryOptions() {
 			if (!ledger.units.some((u) => permissionsIn(user, u).canManageManagers))
 				return [];
 			return PEOPLE.map((person) => {
-				const team = ledger.allocations
+				// Where they sit: their team, or their department while it has no teams.
+				const home = ledger.allocations
+					.filter((a) => a.userId === person.id)
 					.map((a) => unitOf(a.unitId))
-					.find(
-						(u) =>
-							u.kind === "team" &&
-							ledger.allocations.some(
-								(a) => a.unitId === u.id && a.userId === person.id,
-							),
-					);
+					.sort(
+						(a, b) =>
+							(a.kind === "team" ? -1 : 0) - (b.kind === "team" ? -1 : 0),
+					)[0];
 				return {
 					person,
-					teamName: team?.name ?? "No team",
+					teamName: home?.name ?? "No budget yet",
 					managedUnitIds: managers
 						.filter((m) => m.userId === person.id)
 						.map((m) => m.unitId),
@@ -1713,7 +1779,7 @@ export function splitBudgetMutationOptions() {
 						`${child.name} already gives ${money.format(allocatedOf(child))} to its ${child.kind === "department" ? "teams" : "people"}. Lower those first.`,
 					);
 				}
-				// Each child counts in the parent's cycle (a quarterly group a third a month).
+				// Each child counts in the parent's cycle (a yearly department a twelfth a month).
 				const total = round10(
 					sum(
 						children.map(
@@ -1820,61 +1886,7 @@ export function setUnitBudgetMutationOptions() {
 	});
 }
 
-/** What happens at the limit and when managers are alerted. */
-export function setUnitRulesMutationOptions() {
-	return mutationOptions({
-		mutationKey: [ROOT_KEY, "set-rules"],
-		mutationFn: async (input: {
-			/** Whose budget: the same unit has one per provider. */
-			provider: BudgetProvider;
-			unitId: string;
-			policy: LimitPolicy;
-			alertThresholds: number[];
-		}) => {
-			await delay(200);
-			return inProvider(input.provider, () => {
-				const unit = unitOf(input.unitId);
-				const permissions = permissionsIn(actingUser(), unit);
-				ensure(
-					permissions.canSetBudget || permissions.canSetMemberLimits,
-					`You can't change ${unit.name}'s rules.`,
-				);
-				const thresholds = [...new Set(input.alertThresholds)]
-					.filter((t) => t > 0 && t <= 150)
-					.sort((a, b) => a - b);
-				const changes: string[] = [];
-				if (input.policy !== unit.policy) {
-					const said = { block: "stop", "allow-overage": "keep working" };
-					changes.push(
-						`At the limit: ${said[unit.policy]} -> ${said[input.policy]}`,
-					);
-				}
-				if (thresholds.join() !== unit.alertThresholds.join()) {
-					changes.push(
-						`Alerts: ${unit.alertThresholds.join("%, ") || "none"}% -> ${thresholds.join("%, ") || "none"}%`,
-					);
-				}
-				if (changes.length > 0) {
-					record({
-						actorId: actingUser().id,
-						action: "rules-set",
-						provider: input.provider,
-						unitId: unit.id,
-						aboutUserId: null,
-						subject: unit.name,
-						change: changes.join("; "),
-					});
-				}
-				unit.policy = input.policy;
-				unit.alertThresholds = thresholds;
-			});
-		},
-		onSuccess: (_data, _input, _onMutateResult, context) =>
-			invalidateAll(context),
-	});
-}
-
-/** Sets people's monthly limits in a team or group. Together they can't exceed the unit. */
+/** Sets people's limits in a team (or a department without teams). Together they can't exceed the unit. */
 export function setMemberLimitsMutationOptions() {
 	return mutationOptions({
 		mutationKey: [ROOT_KEY, "set-member-limits"],
@@ -1974,6 +1986,13 @@ export function setBudgetManagerMutationOptions() {
 				managers = managers.map((m) =>
 					m.unitId === unit.id && m.userId === person.id ? { ...m, role } : m,
 				);
+				// A department can't be left without a head, even for a moment.
+				if (wasHead && role !== "head") {
+					ensure(
+						headsOf(unit.id).length > 1,
+						`${unit.name} needs a head. Make someone else its head first.`,
+					);
+				}
 				const title = role === "head" ? "head" : "budget manager";
 				record({
 					actorId: user.id,
@@ -1989,8 +2008,8 @@ export function setBudgetManagerMutationOptions() {
 					"role-changed",
 					`You're now ${unit.name}'s ${title}`,
 					role === "head"
-						? `${user.name} made you its head: you still run its budget, but no longer assign its teams' managers.`
-						: `${user.name} made you a budget manager: you can now assign its teams' managers too.`,
+						? `${user.name} made you its head: you can now assign its managers and its teams' managers too.`
+						: `${user.name} made you a budget manager: you still run its budget, but no longer assign managers.`,
 					{ to: "unit", unitId: unit.id },
 				);
 				return;
@@ -1998,16 +2017,12 @@ export function setBudgetManagerMutationOptions() {
 			const others = managers.filter(
 				(m) => !(m.unitId === unit.id && m.userId === person.id),
 			);
-			/*
-			 * A group has no department above it: without a manager of its own, its people's
-			 * requests would all land on the admins.
-			 */
-			if (
-				!input.isManager &&
-				unit.kind === "group" &&
-				!others.some((m) => m.unitId === unit.id)
-			) {
-				throw new Error("A group needs at least one budget manager.");
+			// Every department keeps a head: someone has to own it and assign its managers.
+			if (!input.isManager && wasHead) {
+				ensure(
+					headsOf(unit.id).length > 1,
+					`${unit.name} needs a head. Make someone else its head before removing ${person.name}.`,
+				);
 			}
 			managers = input.isManager
 				? [...others, { unitId: unit.id, userId: person.id, role }]
@@ -2227,7 +2242,7 @@ function decide(
 
 /**
  * Changes how often a budget starts over, or the dates of a one-time one. Set where the
- * budget is defined (organization, departments, groups) and the same on every provider.
+ * budget is defined (organization, departments) and the same on every provider.
  * Amounts follow so the money per month stays what it was: going from monthly to
  * quarterly triples the budget and every limit inside it.
  */
@@ -2271,7 +2286,7 @@ export function setUnitCycleMutationOptions() {
 				inProvider(provider, () => {
 					const own = unitOf(unit.id);
 					// Only what runs on this cycle: the unit and the teams that follow it. A
-					// department or group below an organization keeps its own.
+					// department below an organization keeps its own.
 					const inside = ledger.units.filter(
 						(u) => cycleHolder(u).id === own.id,
 					);

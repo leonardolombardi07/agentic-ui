@@ -7,7 +7,6 @@ import {
 	CircleXIcon,
 	type LucideIcon,
 	SearchIcon,
-	SlidersHorizontalIcon,
 	SplitIcon,
 	UserCogIcon,
 	WalletIcon,
@@ -53,7 +52,6 @@ const KINDS = {
 		label: "Budgets and limits",
 		actions: ["budget-set", "budget-split", "limits-set", "cycle-set"],
 	},
-	rules: { label: "Rules", actions: ["rules-set"] },
 	managers: {
 		label: "Managers",
 		actions: ["manager-added", "manager-removed"],
@@ -61,11 +59,11 @@ const KINDS = {
 } satisfies Record<string, { label: string; actions: AuditAction[] }>;
 
 type Kind = keyof typeof KINDS;
-const KIND_ORDER: Kind[] = ["requests", "budgets", "rules", "managers"];
+const KIND_ORDER: Kind[] = ["requests", "budgets", "managers"];
 
 const AuditSearchSchema = z
 	.object({
-		kind: z.enum(["requests", "budgets", "rules", "managers"]).optional(),
+		kind: z.enum(["requests", "budgets", "managers"]).optional(),
 		/** Matches who decided, who or what it was about, and the note. */
 		q: z.string().optional(),
 	})
@@ -121,11 +119,6 @@ const ACTIONS: Record<
 		icon: CalendarCogIcon,
 		className: "bg-control text-foreground",
 	},
-	"rules-set": {
-		label: "Rules",
-		icon: SlidersHorizontalIcon,
-		className: "bg-control text-foreground",
-	},
 	"manager-added": {
 		label: "Manager added",
 		icon: UserCogIcon,
@@ -141,12 +134,11 @@ const ACTIONS: Record<
 /** Says, in the user's terms, why they see what they see. */
 const SCOPE: Record<BudgetRole, string> = {
 	admin: "As an admin you see every decision in the organization.",
-	"department-manager":
-		"You see decisions in your department and its teams, and about you.",
 	"department-head":
 		"You see decisions in your department and its teams, and about you.",
+	"department-manager":
+		"You see decisions in your department and its teams, and about you.",
 	"team-manager": "You see decisions in your team, and about you.",
-	"group-manager": "You see decisions in your groups, and about you.",
 	member:
 		"You see decisions about your own requests and limits, and those of people who report to you.",
 };

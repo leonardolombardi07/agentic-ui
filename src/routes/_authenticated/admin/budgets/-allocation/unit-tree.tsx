@@ -39,7 +39,7 @@ function setWidth(width: number) {
 
 /**
  * The units the user manages, as the organization's tree: the organization, departments
- * with their teams, then groups. Each row shows how far into its budget the unit is, so
+ * with their teams. Each row shows how far into its budget the unit is, so
  * the tree doubles as a heat map of where to look.
  */
 export function UnitTree({
@@ -61,7 +61,6 @@ export function UnitTree({
 			(unit.kind === "team" &&
 				!(unit.parentId && visibleIds.has(unit.parentId))),
 	);
-	const groups = units.filter((unit) => unit.kind === "group");
 
 	function renderItem(unit: BudgetUnit, depth = 0) {
 		return (
@@ -104,13 +103,6 @@ export function UnitTree({
 									</ul>
 								</li>
 							))}
-						</ul>
-					</Section>
-				) : null}
-				{groups.length > 0 ? (
-					<Section title="Groups">
-						<ul className="flex flex-col gap-0.5">
-							{groups.map((unit) => renderItem(unit))}
 						</ul>
 					</Section>
 				) : null}

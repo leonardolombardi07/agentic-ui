@@ -42,8 +42,8 @@ const HINTS: Record<BudgetCadence, string> = {
 
 /**
  * Where a budget's cycle is set: how often it starts over, or the dates of a one-time
- * budget (a launch, a project). Set where budgets are defined, organizations, departments
- * and groups; teams follow their department. Amounts are converted so the money per month
+ * budget (a launch, a project). Set where budgets are defined, the organization and
+ * departments; teams follow their department. Amounts are converted so the money per month
  * stays the same, and the preview says what they become before anything changes.
  */
 export function CycleEditor({

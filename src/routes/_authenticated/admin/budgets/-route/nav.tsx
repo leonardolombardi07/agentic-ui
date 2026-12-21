@@ -9,6 +9,7 @@ import {
 	ScrollTextIcon,
 	SplitIcon,
 	UserCogIcon,
+	UsersIcon,
 	WalletIcon,
 } from "lucide-react";
 import {
@@ -23,6 +24,7 @@ type NavItem = {
 		| "/admin/budgets"
 		| "/admin/budgets/allocation"
 		| "/admin/budgets/usage"
+		| "/admin/budgets/users"
 		| "/admin/budgets/requests"
 		| "/admin/budgets/audit"
 		| "/admin/budgets/managers"
@@ -64,6 +66,13 @@ const BUDGET_ITEMS: NavItem[] = [
 		testId: "admin-nav-usage",
 	},
 	{
+		to: "/admin/budgets/users",
+		label: "By user",
+		icon: UsersIcon,
+		isVisible: managesAnything,
+		testId: "admin-nav-users",
+	},
+	{
 		to: "/admin/budgets/requests",
 		label: "Requests",
 		icon: InboxIcon,
@@ -80,11 +89,9 @@ const BUDGET_ITEMS: NavItem[] = [
 		to: "/admin/budgets/managers",
 		label: "Managers",
 		icon: UserCogIcon,
-		// Team managers and department heads assign nobody, so they have nothing to do there.
+		// Only admins and department heads assign managers: nobody else has anything to do there.
 		isVisible: (session) =>
-			session.role === "admin" ||
-			session.role === "department-manager" ||
-			session.role === "group-manager",
+			session.role === "admin" || session.role === "department-head",
 		testId: "admin-nav-managers",
 	},
 ];
