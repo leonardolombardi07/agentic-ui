@@ -1,5 +1,22 @@
 import { Link, useSearch } from "@tanstack/react-router";
-import type { BudgetSession } from "@/lib/api/types/budgets";
+import { cn } from "cn";
+import {
+	BellIcon,
+	ChartColumnIcon,
+	InboxIcon,
+	LayoutDashboardIcon,
+	type LucideIcon,
+	ScrollTextIcon,
+	SplitIcon,
+	UserCogIcon,
+	WalletIcon,
+} from "lucide-react";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "@/components/ui/tooltip";
+import type { BudgetProvider, BudgetSession } from "@/lib/api/types/budgets";
 
 type NavItem = {
 	to:
@@ -12,6 +29,8 @@ type NavItem = {
 		| "/admin/budgets/mine"
 		| "/admin/budgets/notifications";
 	label: string;
+	/** For the compact header, where the tabs are icons with tooltips. */
+	icon: LucideIcon;
 	/** Only these see it. Undefined: everyone. */
 	isVisible?: (session: BudgetSession) => boolean;
 	badge?: (session: BudgetSession) => number;
@@ -26,35 +45,41 @@ const BUDGET_ITEMS: NavItem[] = [
 	{
 		to: "/admin/budgets",
 		label: "Overview",
+		icon: LayoutDashboardIcon,
 		isVisible: managesAnything,
 		testId: "admin-nav-overview",
 	},
 	{
 		to: "/admin/budgets/allocation",
 		label: "Allocation",
+		icon: SplitIcon,
 		isVisible: managesAnything,
 		testId: "admin-nav-allocation",
 	},
 	{
 		to: "/admin/budgets/usage",
 		label: "Usage",
+		icon: ChartColumnIcon,
 		isVisible: managesAnything,
 		testId: "admin-nav-usage",
 	},
 	{
 		to: "/admin/budgets/requests",
 		label: "Requests",
+		icon: InboxIcon,
 		badge: (session) => session.pendingToDecide,
 		testId: "admin-nav-requests",
 	},
 	{
 		to: "/admin/budgets/audit",
 		label: "Audit log",
+		icon: ScrollTextIcon,
 		testId: "admin-nav-audit",
 	},
 	{
 		to: "/admin/budgets/managers",
 		label: "Managers",
+		icon: UserCogIcon,
 		// Team managers assign nobody, so they have nothing to do there.
 		isVisible: (session) =>
 			session.role === "admin" ||
@@ -68,11 +93,13 @@ const PERSONAL_ITEMS: NavItem[] = [
 	{
 		to: "/admin/budgets/mine",
 		label: "My budget",
+		icon: WalletIcon,
 		testId: "admin-nav-mine",
 	},
 	{
 		to: "/admin/budgets/notifications",
 		label: "Notifications",
+		icon: BellIcon,
 		testId: "admin-nav-notifications",
 	},
 ];
@@ -81,8 +108,15 @@ const PERSONAL_ITEMS: NavItem[] = [
  * The Budgets section's pages as plain text tabs under the page title, like a dashboard's
  * views: words read faster than icons, and the row scrolls sideways when it runs out of
  * room. Only what the acting user can use is listed; their own pages come after a divider.
+ * Compact, once the page is scrolled, each tab is its icon with the name in a tooltip.
  */
-export function Nav({ session }: { session: BudgetSession }) {
+export function Nav({
+	session,
+	isCompact = false,
+}: {
+	session: BudgetSession;
+	isCompact?: boolean;
+}) {
 	// Tabs keep the provider: comparing a page across tabs shouldn't reset it.
 	const provider = useSearch({
 		from: "/_authenticated/admin/budgets",
@@ -93,6 +127,13 @@ export function Nav({ session }: { session: BudgetSession }) {
 			.filter((item) => !item.isVisible || item.isVisible(session))
 			.map((item) => {
 				const count = item.badge?.(session) ?? 0;
+				if (isCompact) {
+					return (
+						<li key={item.label}>
+							<CompactTab item={item} count={count} provider={provider} />
+						</li>
+					);
+				}
 				return (
 					<li key={item.label}>
 						<Link
@@ -130,12 +171,63 @@ export function Nav({ session }: { session: BudgetSession }) {
 		<nav
 			aria-label="Budgets"
 			// The negative margin lines the first tab's text up with the title above it.
-			className="-ml-3 flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
+			className={cn(
+				"flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]",
+				!isCompact && "-ml-3",
+			)}
 			data-testid="admin-nav"
+			data-compact={isCompact ? "true" : undefined}
 		>
-			<ul className="flex items-center">{render(BUDGET_ITEMS)}</ul>
+			<ul className="flex items-center gap-0.5">{render(BUDGET_ITEMS)}</ul>
 			<div aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
-			<ul className="flex items-center">{render(PERSONAL_ITEMS)}</ul>
+			<ul className="flex items-center gap-0.5">{render(PERSONAL_ITEMS)}</ul>
 		</nav>
+	);
+}
+
+/** A tab as its icon, the name in a tooltip and the accessible name; a count as a dot badge. */
+function CompactTab({
+	item,
+	count,
+	provider,
+}: {
+	item: NavItem;
+	count: number;
+	provider: BudgetProvider | undefined;
+}) {
+	const Icon = item.icon;
+	const label =
+		count > 0 ? `${item.label}, ${count} waiting on you` : item.label;
+	return (
+		<Tooltip>
+			<TooltipTrigger
+				render={
+					<Link
+						from="/admin/budgets"
+						to={item.to}
+						search={{ provider }}
+						activeOptions={{ exact: true, includeSearch: false }}
+						aria-label={label}
+						className="relative flex size-8 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors duration-120 hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+						activeProps={{
+							className: "bg-control-active text-foreground",
+							"aria-current": "page",
+						}}
+						data-testid={item.testId}
+					/>
+				}
+			>
+				<Icon className="size-4" />
+				{count > 0 ? (
+					<span
+						aria-hidden
+						className="absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-warning px-1 text-[9px] font-semibold text-neutral-950 tabular-nums"
+					>
+						{count}
+					</span>
+				) : null}
+			</TooltipTrigger>
+			<TooltipContent>{item.label}</TooltipContent>
+		</Tooltip>
 	);
 }

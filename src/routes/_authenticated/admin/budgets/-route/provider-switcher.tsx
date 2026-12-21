@@ -8,6 +8,11 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
 	type BudgetProvider,
 	BudgetProviderSchema,
 } from "@/lib/api/types/budgets";
@@ -40,7 +45,12 @@ const ALLOWS_ALL = ["/admin/budgets/requests", "/admin/budgets/audit"];
  * menu beside the tabs, like a dashboard's period: it changes every number below it.
  * Hidden on pages that are the same for every provider.
  */
-export function ProviderSwitcher() {
+export function ProviderSwitcher({
+	isCompact = false,
+}: {
+	/** In the compact header: the logo alone, its name in a tooltip. */
+	isCompact?: boolean;
+}) {
 	const navigate = useNavigate();
 	const pathname = useLocation({
 		select: (location) => location.pathname.replace(/\/$/, ""),
@@ -60,8 +70,11 @@ export function ProviderSwitcher() {
 		})),
 	];
 
+	const currentLabel =
+		options.find((option) => option.value === (current ?? "all"))?.label ?? "";
+
 	return (
-		<ControlField label="Provider">
+		<ControlField label="Provider" isCompact={isCompact}>
 			<Select
 				items={options}
 				value={current ?? "all"}
@@ -76,20 +89,40 @@ export function ProviderSwitcher() {
 					});
 				}}
 			>
-				<SelectTrigger
-					aria-label="AI provider"
-					className="w-40 data-[size=default]:h-9"
-					data-testid="provider-select"
-				>
-					<SelectValue>
-						{(value: string) => (
-							<span className="flex items-center gap-2">
-								<Mark value={value} />
-								{options.find((option) => option.value === value)?.label}
-							</span>
-						)}
-					</SelectValue>
-				</SelectTrigger>
+				{isCompact ? (
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<SelectTrigger
+									size="sm"
+									aria-label={`AI provider: ${currentLabel}`}
+									className="w-auto gap-1.5 px-2"
+									data-testid="provider-select"
+								/>
+							}
+						>
+							<SelectValue>
+								{(value: string) => <Mark value={value} />}
+							</SelectValue>
+						</TooltipTrigger>
+						<TooltipContent>Provider: {currentLabel}</TooltipContent>
+					</Tooltip>
+				) : (
+					<SelectTrigger
+						aria-label="AI provider"
+						className="w-40 data-[size=default]:h-9"
+						data-testid="provider-select"
+					>
+						<SelectValue>
+							{(value: string) => (
+								<span className="flex items-center gap-2">
+									<Mark value={value} />
+									{options.find((option) => option.value === value)?.label}
+								</span>
+							)}
+						</SelectValue>
+					</SelectTrigger>
+				)}
 				<SelectContent className="min-w-64">
 					{options.map((option) => (
 						<SelectItem
