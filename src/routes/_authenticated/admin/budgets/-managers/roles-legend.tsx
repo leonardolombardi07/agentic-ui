@@ -3,6 +3,7 @@ import {
 	Building2Icon,
 	HandshakeIcon,
 	IdCardIcon,
+	LandmarkIcon,
 	type LucideIcon,
 	ShieldIcon,
 	UsersIcon,
@@ -40,6 +41,15 @@ const ROLES: RoleSummary[] = [
 			"Split the department's budget between its teams",
 			"Assign the teams' budget managers",
 			"Decide requests from its teams and their people",
+		],
+	},
+	{
+		role: "department-head",
+		icon: LandmarkIcon,
+		can: [
+			"Split the department's budget between its teams",
+			"Decide requests from its teams and their people",
+			"Doesn't assign managers: that stays with admins and department managers",
 		],
 	},
 	{
@@ -106,7 +116,7 @@ export function RolesLegend({ id, role }: { id: string; role: BudgetRole }) {
 		<section
 			id={id}
 			aria-label="What budget managers can do"
-			className="grid grid-cols-1 gap-2 @2xl:grid-cols-2 @6xl:grid-cols-4"
+			className="grid grid-cols-1 gap-2 @2xl:grid-cols-2 @5xl:grid-cols-3 @7xl:grid-cols-5"
 			data-testid="managers-legend"
 		>
 			{ROLES.map((summary) => {

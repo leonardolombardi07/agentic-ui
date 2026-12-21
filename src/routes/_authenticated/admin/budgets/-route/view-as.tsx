@@ -29,6 +29,7 @@ type ViewAsProps = {
 const ROLES: Record<BudgetRole, string> = {
 	admin: "Admin",
 	"department-manager": "Department manager",
+	"department-head": "Department head",
 	"team-manager": "Team manager",
 	"group-manager": "Group manager",
 	member: "Member",

@@ -143,6 +143,8 @@ const SCOPE: Record<BudgetRole, string> = {
 	admin: "As an admin you see every decision in the organization.",
 	"department-manager":
 		"You see decisions in your department and its teams, and about you.",
+	"department-head":
+		"You see decisions in your department and its teams, and about you.",
 	"team-manager": "You see decisions in your team, and about you.",
 	"group-manager": "You see decisions in your groups, and about you.",
 	member:

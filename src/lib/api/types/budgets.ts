@@ -38,10 +38,18 @@ export const BudgetUnitKindSchema = z.enum([
 export const BudgetRoleSchema = z.enum([
 	"admin",
 	"department-manager",
+	"department-head",
 	"team-manager",
 	"group-manager",
 	"member",
 ]);
+
+/**
+ * How someone manages a department. A head runs it like a manager (splits its budget,
+ * sets its teams' limits, decides their requests) but assigns nobody: who manages the
+ * teams stays with the department's managers and the admins. Other units have managers only.
+ */
+export const ManagerRoleSchema = z.enum(["manager", "head"]);
 
 export const BudgetPersonSchema = z.object({
 	id: z.string(),
@@ -148,6 +156,8 @@ export const BudgetUnitSchema = z.object({
 	/** Percentages of the budget at which managers are alerted, ascending. */
 	alertThresholds: z.array(z.number()),
 	managerIds: z.array(z.string()),
+	/** The managers who are department heads: a subset of `managerIds`. */
+	headIds: z.array(z.string()),
 	memberCount: z.number(),
 	permissions: UnitPermissionsSchema,
 });
@@ -484,6 +494,7 @@ export const MyAllocationSchema = AllocationSchema.extend({
 
 export type BudgetUnitKind = z.infer<typeof BudgetUnitKindSchema>;
 export type BudgetRole = z.infer<typeof BudgetRoleSchema>;
+export type ManagerRole = z.infer<typeof ManagerRoleSchema>;
 export type BudgetPerson = z.infer<typeof BudgetPersonSchema>;
 export type UnitPermissions = z.infer<typeof UnitPermissionsSchema>;
 export type LimitPolicy = z.infer<typeof LimitPolicySchema>;

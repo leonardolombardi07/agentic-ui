@@ -21,6 +21,7 @@ import type {
 	DirectoryEntry,
 	ImpactStep,
 	LimitPolicy,
+	ManagerRole,
 	MovableStage,
 	MyAllocation,
 	NewRequest,
@@ -466,6 +467,13 @@ function isManagerOf(userId: string, unitId: string): boolean {
 	return managers.some((m) => m.userId === userId && m.unitId === unitId);
 }
 
+/** A department head: manages it, but assigns nobody. */
+function isHeadOf(userId: string, unitId: string): boolean {
+	return managers.some(
+		(m) => m.userId === userId && m.unitId === unitId && m.role === "head",
+	);
+}
+
 function managersOf(unitId: string): BudgetPerson[] {
 	return managers
 		.filter((m) => m.unitId === unitId)
@@ -662,6 +670,8 @@ function permissionsIn(user: BudgetPerson, unit: StoredUnit): UnitPermissions {
 	const parent = parentOf(unit);
 	const managesParent =
 		unit.kind === "team" && parent ? isManagerOf(user.id, parent.id) : false;
+	const headsParent =
+		unit.kind === "team" && parent ? isHeadOf(user.id, parent.id) : false;
 	const managesUnit = isManagerOf(user.id, unit.id);
 	return {
 		// A department manager defines its teams' budgets; nobody else below admins sets one.
@@ -670,8 +680,12 @@ function permissionsIn(user: BudgetPerson, unit: StoredUnit): UnitPermissions {
 		canSetMemberLimits:
 			(unit.kind === "team" || unit.kind === "group") &&
 			(managesUnit || managesParent),
-		// Team managers assign nobody; department managers assign their teams'; groups their own.
-		canManageManagers: managesParent || (unit.kind === "group" && managesUnit),
+		/*
+		 * Team managers and department heads assign nobody; department managers assign
+		 * their teams'; groups their own.
+		 */
+		canManageManagers:
+			(managesParent && !headsParent) || (unit.kind === "group" && managesUnit),
 		canDecideRequests:
 			unit.kind !== "organization" && (managesUnit || managesParent),
 	};
@@ -697,6 +711,9 @@ function toUnit(unit: StoredUnit, user: BudgetPerson): BudgetUnit {
 		alertThresholds: [...unit.alertThresholds],
 		managerIds: managers
 			.filter((m) => m.unitId === unit.id)
+			.map((m) => m.userId),
+		headIds: managers
+			.filter((m) => m.unitId === unit.id && m.role === "head")
 			.map((m) => m.userId),
 		memberCount:
 			unit.kind === "team" || unit.kind === "group"
@@ -745,12 +762,15 @@ function toAllocation(alloc: StoredAllocation): Allocation {
 /** The strongest role, for the header and the "View as" list. */
 function roleOf(user: BudgetPerson): BudgetRole {
 	if (user.isAdmin) return "admin";
-	const kinds = new Set(
-		managers
-			.filter((m) => m.userId === user.id)
-			.map((m) => unitOf(m.unitId).kind),
+	const mine = managers.filter((m) => m.userId === user.id);
+	const kinds = new Set(mine.map((m) => unitOf(m.unitId).kind));
+	const departmentRoles = new Set(
+		mine
+			.filter((m) => unitOf(m.unitId).kind === "department")
+			.map((m) => m.role),
 	);
-	if (kinds.has("department")) return "department-manager";
+	if (departmentRoles.has("manager")) return "department-manager";
+	if (departmentRoles.has("head")) return "department-head";
 	if (kinds.has("team")) return "team-manager";
 	if (kinds.has("group")) return "group-manager";
 	return "member";
@@ -1921,7 +1941,10 @@ export function setMemberLimitsMutationOptions() {
 	});
 }
 
-/** Makes someone a budget manager of a unit, or stops them being one. */
+/**
+ * Makes someone a budget manager of a unit, or stops them being one. In a department,
+ * `role` says whether they manage it or head it; a manager can be made head and back.
+ */
 export function setBudgetManagerMutationOptions() {
 	return mutationOptions({
 		mutationKey: [ROOT_KEY, "set-manager"],
@@ -1929,6 +1952,7 @@ export function setBudgetManagerMutationOptions() {
 			unitId: string;
 			userId: string;
 			isManager: boolean;
+			role?: ManagerRole;
 		}) => {
 			await delay(200);
 			const user = actingUser();
@@ -1938,8 +1962,39 @@ export function setBudgetManagerMutationOptions() {
 				permissionsIn(user, unit).canManageManagers,
 				`You can't change who manages ${unit.name}'s budget.`,
 			);
+			const role: ManagerRole = input.role ?? "manager";
+			ensure(
+				role === "manager" || unit.kind === "department",
+				"Only departments have heads.",
+			);
 			const isAlready = isManagerOf(person.id, unit.id);
-			if (isAlready === input.isManager) return;
+			const wasHead = isHeadOf(person.id, unit.id);
+			if (isAlready === input.isManager) {
+				if (!input.isManager || wasHead === (role === "head")) return;
+				managers = managers.map((m) =>
+					m.unitId === unit.id && m.userId === person.id ? { ...m, role } : m,
+				);
+				const title = role === "head" ? "head" : "budget manager";
+				record({
+					actorId: user.id,
+					action: "manager-added",
+					provider: null,
+					unitId: unit.id,
+					aboutUserId: person.id,
+					subject: unit.name,
+					change: `${person.name} is now its ${title}`,
+				});
+				notify(
+					[person.id],
+					"role-changed",
+					`You're now ${unit.name}'s ${title}`,
+					role === "head"
+						? `${user.name} made you its head: you still run its budget, but no longer assign its teams' managers.`
+						: `${user.name} made you a budget manager: you can now assign its teams' managers too.`,
+					{ to: "unit", unitId: unit.id },
+				);
+				return;
+			}
 			const others = managers.filter(
 				(m) => !(m.unitId === unit.id && m.userId === person.id),
 			);
@@ -1955,8 +2010,10 @@ export function setBudgetManagerMutationOptions() {
 				throw new Error("A group needs at least one budget manager.");
 			}
 			managers = input.isManager
-				? [...others, { unitId: unit.id, userId: person.id }]
+				? [...others, { unitId: unit.id, userId: person.id, role }]
 				: others;
+			const verb =
+				(wasHead && !input.isManager) || role === "head" ? "heads" : "manages";
 			record({
 				actorId: user.id,
 				action: input.isManager ? "manager-added" : "manager-removed",
@@ -1965,17 +2022,19 @@ export function setBudgetManagerMutationOptions() {
 				aboutUserId: person.id,
 				subject: unit.name,
 				change: input.isManager
-					? `${person.name} now manages its budget`
-					: `${person.name} no longer manages its budget`,
+					? `${person.name} now ${verb} its budget`
+					: `${person.name} no longer ${verb} its budget`,
 			});
 			notify(
 				[person.id],
 				"role-changed",
 				input.isManager
-					? `You now manage ${unit.name}'s AI budget`
-					: `You no longer manage ${unit.name}'s AI budget`,
+					? `You now ${role === "head" ? "head" : "manage"} ${unit.name}'s AI budget`
+					: `You no longer ${wasHead ? "head" : "manage"} ${unit.name}'s AI budget`,
 				input.isManager
-					? `${user.name} made you a budget manager. You'll get its requests and alerts.`
+					? role === "head"
+						? `${user.name} made you its head. You'll get its requests and alerts; its teams' managers stay with the admins.`
+						: `${user.name} made you a budget manager. You'll get its requests and alerts.`
 					: `Changed by ${user.name}.`,
 				{ to: "unit", unitId: unit.id },
 			);

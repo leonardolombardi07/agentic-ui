@@ -13,6 +13,7 @@ import type {
 	BudgetPerson,
 	BudgetUnit,
 	DirectoryEntry,
+	ManagerRole,
 } from "@/lib/api/types/budgets";
 import { seo } from "@/lib/seo";
 import { PeoplePalette } from "./-managers/people-palette";
@@ -93,7 +94,11 @@ function Managers() {
 		return unit.managerIds.flatMap((id) => people.get(id)?.person ?? []);
 	}
 
-	function assign(unit: BudgetUnit, userId: string) {
+	function assign(
+		unit: BudgetUnit,
+		userId: string,
+		role: ManagerRole = "manager",
+	) {
 		const entry: DirectoryEntry | undefined = people.get(userId);
 		if (!entry) return;
 		if (unit.managerIds.includes(userId)) {
@@ -101,11 +106,29 @@ function Managers() {
 			return;
 		}
 		setManager.mutate(
-			{ unitId: unit.id, userId, isManager: true },
+			{ unitId: unit.id, userId, isManager: true, role },
 			{
 				onSuccess: () =>
 					snackbar.show(
-						`${entry.person.name} now manages ${unit.name}'s budget. They were notified.`,
+						role === "head"
+							? `${entry.person.name} now heads ${unit.name}. They were notified.`
+							: `${entry.person.name} now manages ${unit.name}'s budget. They were notified.`,
+					),
+				onError: (error) => snackbar.show(error.message),
+			},
+		);
+	}
+
+	/** Makes a department's manager its head, or its head a manager. */
+	function setRole(unit: BudgetUnit, person: BudgetPerson, role: ManagerRole) {
+		setManager.mutate(
+			{ unitId: unit.id, userId: person.id, isManager: true, role },
+			{
+				onSuccess: () =>
+					snackbar.show(
+						role === "head"
+							? `${person.name} now heads ${unit.name}: they no longer assign its teams' managers.`
+							: `${person.name} is now a budget manager of ${unit.name}.`,
 					),
 				onError: (error) => snackbar.show(error.message),
 			},
@@ -134,6 +157,7 @@ function Managers() {
 				isPending={setManager.isPending}
 				onAssign={assign}
 				onRemove={remove}
+				onSetRole={setRole}
 			>
 				{nested && nested.length > 0
 					? nested.map((child) => renderCard(child))

@@ -51,6 +51,7 @@ export const UNIT_KIND_LABELS: Record<BudgetUnitKind, string> = {
 export const ROLE_LABELS: Record<BudgetRole, string> = {
 	admin: "Admin",
 	"department-manager": "Department budget manager",
+	"department-head": "Department head",
 	"team-manager": "Team budget manager",
 	"group-manager": "Group budget manager",
 	member: "Member",

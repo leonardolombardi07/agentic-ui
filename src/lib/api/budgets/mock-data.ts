@@ -5,6 +5,7 @@ import type {
 	BudgetProvider,
 	BudgetUnitKind,
 	LimitPolicy,
+	ManagerRole,
 	NotificationChannel,
 	NotificationEvent,
 	RequestKind,
@@ -89,7 +90,8 @@ export const PEOPLE: BudgetPerson[] = [
  * most. Marina runs Engineering, decides for Data Science (no team manager) and asks for
  * money herself; Rafael has a request to decide and one of his own waiting above him;
  * Helena decides for the board; Julia is a member who is also a line manager, so she
- * weighs in on her report's request and has her own history.
+ * weighs in on her report's request and has her own history; Carla heads Finance, so she
+ * runs its money but assigns no managers.
  */
 export const PERSONA_IDS = [
 	"u-leonardo",
@@ -97,6 +99,7 @@ export const PERSONA_IDS = [
 	"u-rafael",
 	"u-helena",
 	"u-julia",
+	"u-carla",
 ];
 
 /**
@@ -126,6 +129,12 @@ export const LINE_MANAGERS: Record<string, string> = {
 	"u-larissa": "u-diego",
 	"u-mateus": "u-larissa",
 	"u-isabela": "u-larissa",
+};
+
+export type StoredManager = {
+	unitId: string;
+	userId: string;
+	role: ManagerRole;
 };
 
 export type StoredUnit = {
@@ -265,14 +274,16 @@ export const ALLOCATIONS: StoredAllocation[] = [
 ];
 
 /** Budget managers, one unit each. Admins are not listed: they manage everything. */
-export const MANAGERS: { unitId: string; userId: string }[] = [
-	{ unitId: "sp-eng", userId: "u-marina" },
-	{ unitId: "sp-fin", userId: "u-carla" },
-	{ unitId: "sp-people", userId: "u-diego" },
-	{ unitId: "sp-eng-platform", userId: "u-rafael" },
-	{ unitId: "sp-people-talent", userId: "u-larissa" },
-	{ unitId: "sp-group-launch", userId: "u-diego" },
-	{ unitId: "sp-group-board", userId: "u-helena" },
+/** Departments' managers may be heads instead; any other unit's are plain managers. */
+export const MANAGERS: StoredManager[] = [
+	{ unitId: "sp-eng", userId: "u-marina", role: "manager" },
+	// Carla runs Finance's money, but its teams' managers are the admins' call.
+	{ unitId: "sp-fin", userId: "u-carla", role: "head" },
+	{ unitId: "sp-people", userId: "u-diego", role: "manager" },
+	{ unitId: "sp-eng-platform", userId: "u-rafael", role: "manager" },
+	{ unitId: "sp-people-talent", userId: "u-larissa", role: "manager" },
+	{ unitId: "sp-group-launch", userId: "u-diego", role: "manager" },
+	{ unitId: "sp-group-board", userId: "u-helena", role: "manager" },
 ];
 
 /**

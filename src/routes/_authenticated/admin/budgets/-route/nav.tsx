@@ -80,7 +80,7 @@ const BUDGET_ITEMS: NavItem[] = [
 		to: "/admin/budgets/managers",
 		label: "Managers",
 		icon: UserCogIcon,
-		// Team managers assign nobody, so they have nothing to do there.
+		// Team managers and department heads assign nobody, so they have nothing to do there.
 		isVisible: (session) =>
 			session.role === "admin" ||
 			session.role === "department-manager" ||
